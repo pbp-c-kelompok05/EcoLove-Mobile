@@ -1,5 +1,7 @@
 
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 
 class SignupPage extends StatefulWidget {
   const SignupPage({super.key});
@@ -29,16 +31,81 @@ class _SignupPageState extends State<SignupPage> {
     super.dispose();
   }
 
-  void _submitSignup() {
+
+  Future<void> _submitSignup() async {
     if (!_formKey.currentState!.validate()) return;
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Form registrasi siap. Integrasi Django API belum dipasang.',
+    final username = _usernameController.text.trim();
+    final email = _emailController.text.trim();
+    final password = _passwordController.text;
+
+    try {
+      final response = await http.post(
+        Uri.parse(
+          'http://10.0.2.2:8000/api/v1/users/register/',
         ),
-      ),
-    );
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: jsonEncode({
+          'username': username,
+          'email': email,
+          'password': password,
+        }),
+      );
+
+      final data = jsonDecode(response.body);
+
+      if (response.statusCode == 201) {
+        if (!mounted) return;
+
+        final messenger = ScaffoldMessenger.of(context);
+
+        Navigator.pop(context);
+
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Registrasi berhasil! Silakan login.',
+            ),
+          ),
+        );
+      } else {
+        if (!mounted) return;
+
+        String errorMessage = 'Registrasi gagal.';
+
+        if (data is Map) {
+          for (final field in [
+            'username',
+            'email',
+            'password',
+          ]) {
+            if (data[field] is List &&
+                (data[field] as List).isNotEmpty) {
+              errorMessage = data[field][0].toString();
+              break;
+            }
+          }
+        }
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(errorMessage),
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Tidak dapat terhubung ke server: $e',
+          ),
+        ),
+      );
+    }
   }
 
   @override
