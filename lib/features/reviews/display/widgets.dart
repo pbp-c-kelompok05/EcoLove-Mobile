@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:ecolove/features/reviews/models.dart';
+import 'package:ecolove/features/reviews/utils/models.dart';
 
+// ignore: must_be_immutable
 class ReviewBubble extends StatefulWidget {
-  final Review review;
+  Review review;
 
-  const ReviewBubble(this.review, {super.key});
+  ReviewBubble(this.review, {super.key});
 
   @override
   State<ReviewBubble> createState() => _ReviewBubbleState();
@@ -41,6 +42,9 @@ class _ReviewBubbleState extends State<ReviewBubble> {
                         ..showSnackBar(
                           SnackBar(content: Text("Liked!"))
                       );
+                      setState(() {
+                        
+                      });
                     },
                     child: Container(
                       padding: EdgeInsets.all(6),
@@ -62,6 +66,9 @@ class _ReviewBubbleState extends State<ReviewBubble> {
                         ..showSnackBar(
                           SnackBar(content: Text("Disliked!"))
                       );
+                      setState(() {
+                        
+                      });
                     },
                     child: Container(
                       padding: EdgeInsets.all(6),
