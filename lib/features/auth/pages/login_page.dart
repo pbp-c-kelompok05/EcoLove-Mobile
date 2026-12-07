@@ -1,22 +1,29 @@
-
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+import '../data/auth_service.dart';
+import 'profile_page.dart';
+import 'signup_page.dart';
+import '../../items/screens/marketplace_page.dart';
+import '../../education/presentation/pages/education_page.dart';
+import '../../events/presentation/pages/events_page.dart';
+import '../../home/presentation/landing_page.dart';
 
-class SignupPage extends StatefulWidget {
-  const SignupPage({super.key});
+class LoginPage extends StatefulWidget {
+  const LoginPage({super.key});
 
   @override
-  State<SignupPage> createState() => _SignupPageState();
+  State<LoginPage> createState() => _LoginPageState();
 }
 
-class _SignupPageState extends State<SignupPage> {
+class _LoginPageState extends State<LoginPage> {
   final _formKey = GlobalKey<FormState>();
   final _usernameController = TextEditingController();
-  final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
 
   bool _hidePassword = true;
+  bool _isLoading = false;
 
   static const green = Color(0xFF287D35);
   static const cream = Color(0xFFFAF7F0);
@@ -26,72 +33,71 @@ class _SignupPageState extends State<SignupPage> {
   @override
   void dispose() {
     _usernameController.dispose();
-    _emailController.dispose();
     _passwordController.dispose();
     super.dispose();
   }
 
+  Future<void> _submitLogin() async {
+    if (!_formKey.currentState!.validate() || _isLoading) return;
 
-  Future<void> _submitSignup() async {
-    if (!_formKey.currentState!.validate()) return;
+    setState(() => _isLoading = true);
 
     final username = _usernameController.text.trim();
-    final email = _emailController.text.trim();
     final password = _passwordController.text;
 
     try {
       final response = await http.post(
-        Uri.parse(
-          'http://10.0.2.2:8000/api/v1/users/register/',
-        ),
+        Uri.parse('${AuthService.baseUrl}/login/'),
         headers: {
           'Content-Type': 'application/json',
         },
         body: jsonEncode({
           'username': username,
-          'email': email,
           'password': password,
         }),
       );
 
       final data = jsonDecode(response.body);
 
-      if (response.statusCode == 201) {
+      if (response.statusCode == 200) {
+        final prefs = await SharedPreferences.getInstance();
+        final userMap = data['user'] as Map<String, dynamic>?;
+
+        await prefs.setString('auth_token', data['token'] ?? '');
+        await prefs.setString(
+          'username',
+          userMap?['username'] ?? username,
+        );
+        await prefs.setString(
+          'email',
+          userMap?['email'] ?? '',
+        );
+
         if (!mounted) return;
 
-        final messenger = ScaffoldMessenger.of(context);
-
-        Navigator.pop(context);
-
-        messenger.showSnackBar(
+        ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text(
-              'Registrasi berhasil! Silakan login.',
-            ),
+            content: Text('Login berhasil!'),
+            backgroundColor: green,
           ),
         );
+
+        if (Navigator.canPop(context)) {
+          Navigator.of(context).pop(true);
+        } else {
+          Navigator.of(context).pushReplacement(
+            MaterialPageRoute(builder: (_) => const ProfilePage()),
+          );
+        }
       } else {
         if (!mounted) return;
 
-        String errorMessage = 'Registrasi gagal.';
-
-        if (data is Map) {
-          for (final field in [
-            'username',
-            'email',
-            'password',
-          ]) {
-            if (data[field] is List &&
-                (data[field] as List).isNotEmpty) {
-              errorMessage = data[field][0].toString();
-              break;
-            }
-          }
-        }
-
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(errorMessage),
+            content: Text(
+              data['message'] ?? 'Login gagal.',
+            ),
+            backgroundColor: const Color(0xFFC62828),
           ),
         );
       }
@@ -100,12 +106,40 @@ class _SignupPageState extends State<SignupPage> {
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-            'Tidak dapat terhubung ke server: $e',
-          ),
+          content: Text('Tidak dapat terhubung ke server: $e'),
+          backgroundColor: const Color(0xFFC62828),
         ),
       );
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
     }
+  }
+
+  void _goHome() {
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute<void>(builder: (_) => const LandingPage()),
+      (route) => false,
+    );
+  }
+
+  void _openMarketplace() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const MarketplacePage()),
+    );
+  }
+
+  void _openEvents() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const EventsPage()),
+    );
+  }
+
+  void _openEducation() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const EducationPage()),
+    );
   }
 
   @override
@@ -113,13 +147,14 @@ class _SignupPageState extends State<SignupPage> {
     return Scaffold(
       backgroundColor: cream,
       body: SafeArea(
+        bottom: false,
         child: SingleChildScrollView(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _buildHeader(),
-              _buildWelcome(),
-              _buildSignupForm(),
+              _buildWelcomeSection(),
+              _buildLoginForm(),
               _buildFooter(),
             ],
           ),
@@ -128,24 +163,18 @@ class _SignupPageState extends State<SignupPage> {
     );
   }
 
-  // HEADER
   Widget _buildHeader() {
     return Container(
-      height: 168,
       decoration: const BoxDecoration(
         gradient: LinearGradient(
-          colors: [
-            Color(0xFF1D3428),
-            Color(0xFF76A97A),
-          ],
+          colors: [Color(0xFF102719), Color(0xFF347C38)],
           begin: Alignment.centerLeft,
           end: Alignment.centerRight,
         ),
       ),
+      padding: const EdgeInsets.fromLTRB(16, 18, 16, 17),
       child: Column(
         children: [
-          const SizedBox(height: 10),
-
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -153,44 +182,43 @@ class _SignupPageState extends State<SignupPage> {
                 'EcoLove',
                 style: TextStyle(
                   color: Colors.white,
-                  fontSize: 28,
+                  fontSize: 25,
                   fontWeight: FontWeight.w700,
+                  letterSpacing: -0.5,
                 ),
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 5),
               Image.asset(
                 'assets/images/ecolove_logo.png',
                 width: 31,
                 height: 31,
                 fit: BoxFit.contain,
+                errorBuilder: (context, error, stackTrace) {
+                  return const Icon(
+                    Icons.eco_rounded,
+                    color: Colors.white,
+                    size: 28,
+                  );
+                },
               ),
             ],
           ),
-
-          const SizedBox(height: 19),
-
+          const SizedBox(height: 14),
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              _navItem('Home', () {
-                Navigator.popUntil(context, (route) => route.isFirst);
-              }),
-              _navItem('Marketplace'),
-              _navItem('Events'),
-              _navItem('Education'),
+              _navItem('Home', _goHome),
+              _navItem('Marketplace', _openMarketplace),
+              _navItem('Events', _openEvents),
+              _navItem('Education', _openEducation),
             ],
           ),
-
-          const SizedBox(height: 9),
-
+          const SizedBox(height: 12),
           Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: 20,
-              vertical: 7,
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
             decoration: BoxDecoration(
               color: green,
-              borderRadius: BorderRadius.circular(30),
+              borderRadius: BorderRadius.circular(20),
             ),
             child: const Text(
               'Login',
@@ -206,29 +234,28 @@ class _SignupPageState extends State<SignupPage> {
     );
   }
 
-  Widget _navItem(String title, [VoidCallback? onTap]) {
+  Widget _navItem(String label, VoidCallback onTap) {
     return InkWell(
-      onTap: onTap ?? () {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('$title belum tersedia.')),
-        );
-      },
-      child: Text(
-        title,
-        style: const TextStyle(
-          color: Colors.white,
-          fontSize: 12,
-          fontWeight: FontWeight.w500,
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(6),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+        child: Text(
+          label,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
+          ),
         ),
       ),
     );
   }
 
-  // WELCOME SECTION
-  Widget _buildWelcome() {
+  Widget _buildWelcomeSection() {
     return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 18),
-      height: 490,
+      margin: const EdgeInsets.symmetric(horizontal: 20),
+      height: 510,
       decoration: const BoxDecoration(
         color: Color(0xFFE9F0E5),
         borderRadius: BorderRadius.vertical(
@@ -236,44 +263,38 @@ class _SignupPageState extends State<SignupPage> {
         ),
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const SizedBox(height: 30),
-
-          Center(
-            child: SizedBox(
-              height: 245,
-              width: 210,
-              child: CustomPaint(
-                painter: RegisterPlantPainter(),
-              ),
-            ),
-          ),
-
           const SizedBox(height: 35),
-
+          SizedBox(
+            height: 265,
+            width: 220,
+            child: CustomPaint(
+              painter: PlantPainter(),
+            ),
+          ),
+          const SizedBox(height: 20),
           const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 35),
-            child: Text(
-              'Join EcoLove\ntoday.',
-              style: TextStyle(
-                color: ink,
-                fontSize: 32,
-                fontWeight: FontWeight.w800,
-                height: 1.3,
+            padding: EdgeInsets.symmetric(horizontal: 20),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'Welcome back.',
+                style: TextStyle(
+                  color: ink,
+                  fontSize: 33,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
             ),
           ),
-
-          const SizedBox(height: 27),
-
+          const SizedBox(height: 30),
           const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 35),
+            padding: EdgeInsets.symmetric(horizontal: 20),
             child: Text(
-              'Create an account to discover pre-loved items, share stories, and sell your belongings.',
+              'One account to discover items and sell preloved goods.',
               style: TextStyle(
                 color: muted,
-                fontSize: 16,
+                fontSize: 17,
                 height: 1.55,
               ),
             ),
@@ -283,43 +304,39 @@ class _SignupPageState extends State<SignupPage> {
     );
   }
 
-  // SIGNUP FORM
-  Widget _buildSignupForm() {
+  Widget _buildLoginForm() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(18, 38, 18, 40),
+      padding: const EdgeInsets.fromLTRB(20, 42, 20, 38),
       child: Form(
         key: _formKey,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'Create an account',
+              'Log in to EcoLove',
               style: TextStyle(
                 color: ink,
-                fontSize: 29,
+                fontSize: 32,
                 fontWeight: FontWeight.w800,
               ),
             ),
-
-            const SizedBox(height: 10),
-
+            const SizedBox(height: 9),
             const Text(
-              'Start your eco-friendly journey with us.',
+              'Continue your eco-friendly journey.',
               style: TextStyle(
                 color: muted,
-                fontSize: 16,
+                fontSize: 17,
               ),
             ),
-
-            const SizedBox(height: 34),
-
+            const SizedBox(height: 36),
             _fieldLabel('Username'),
             const SizedBox(height: 9),
-
             TextFormField(
               controller: _usernameController,
               textInputAction: TextInputAction.next,
-              decoration: _inputDecoration('Choose a username'),
+              decoration: _inputDecoration(
+                'Enter your username',
+              ),
               validator: (value) {
                 if (value == null || value.trim().isEmpty) {
                   return 'Username wajib diisi';
@@ -327,47 +344,16 @@ class _SignupPageState extends State<SignupPage> {
                 return null;
               },
             ),
-
-            const SizedBox(height: 28),
-
-            _fieldLabel('Email'),
-            const SizedBox(height: 9),
-
-            TextFormField(
-              controller: _emailController,
-              keyboardType: TextInputType.emailAddress,
-              textInputAction: TextInputAction.next,
-              decoration: _inputDecoration(
-                'Enter your email address',
-              ),
-              validator: (value) {
-                if (value == null || value.trim().isEmpty) {
-                  return 'Email wajib diisi';
-                }
-
-                final emailRegex =
-                    RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
-
-                if (!emailRegex.hasMatch(value.trim())) {
-                  return 'Format email tidak valid';
-                }
-
-                return null;
-              },
-            ),
-
-            const SizedBox(height: 28),
-
+            const SizedBox(height: 34),
             _fieldLabel('Password'),
             const SizedBox(height: 9),
-
             TextFormField(
               controller: _passwordController,
               obscureText: _hidePassword,
               textInputAction: TextInputAction.done,
-              onFieldSubmitted: (_) => _submitSignup(),
+              onFieldSubmitted: (_) => _submitLogin(),
               decoration: _inputDecoration(
-                'Create a password',
+                'Enter your password',
               ).copyWith(
                 suffixIcon: IconButton(
                   onPressed: () {
@@ -387,41 +373,15 @@ class _SignupPageState extends State<SignupPage> {
                 if (value == null || value.isEmpty) {
                   return 'Password wajib diisi';
                 }
-
-                if (value.length < 8) {
-                  return 'Password minimal 8 karakter';
-                }
-
-                if (!RegExp(r'[A-Z]').hasMatch(value)) {
-                  return 'Password harus memiliki huruf kapital';
-                }
-
-                if (!RegExp(r'[!@#$%^&*(),.?":{}|<>]').hasMatch(value)) {
-                  return 'Password harus memiliki karakter khusus';
-                }
-
                 return null;
               },
             ),
-
-            const SizedBox(height: 12),
-
-            const Text(
-              '* Minimum 8 characters, containing at least 1 uppercase letter and 1 unique character (e.g., !, @12).',
-              style: TextStyle(
-                color: muted,
-                fontSize: 12,
-                height: 1.5,
-              ),
-            ),
-
-            const SizedBox(height: 38),
-
+            const SizedBox(height: 32),
             SizedBox(
               width: double.infinity,
               height: 49,
               child: FilledButton(
-                onPressed: _submitSignup,
+                onPressed: _isLoading ? null : _submitLogin,
                 style: FilledButton.styleFrom(
                   backgroundColor: green,
                   foregroundColor: Colors.white,
@@ -429,42 +389,63 @@ class _SignupPageState extends State<SignupPage> {
                     borderRadius: BorderRadius.circular(12),
                   ),
                 ),
-                child: const Text(
-                  'Sign Up',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
+                child: _isLoading
+                    ? const SizedBox(
+                        height: 20,
+                        width: 20,
+                        child: CircularProgressIndicator(
+                          color: Colors.white,
+                          strokeWidth: 2,
+                        ),
+                      )
+                    : const Text(
+                        'Log In',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
               ),
             ),
-
-            const SizedBox(height: 48),
-
+            const SizedBox(height: 32),
             Wrap(
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 const Text(
-                  'Already have an account? ',
+                  "Don't have an account? ",
                   style: TextStyle(
                     color: muted,
-                    fontSize: 14,
+                    fontSize: 15,
                   ),
                 ),
                 GestureDetector(
                   onTap: () {
-                    Navigator.pop(context);
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => const SignupPage(),
+                      ),
+                    );
                   },
                   child: const Text(
-                    'Log in here',
+                    'Sign up',
                     style: TextStyle(
                       color: green,
-                      fontSize: 14,
+                      fontSize: 15,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
               ],
+            ),
+            const SizedBox(height: 10),
+            const Text(
+              'You will return to your destination page after logging in.',
+              style: TextStyle(
+                color: muted,
+                fontSize: 13,
+                height: 1.5,
+              ),
             ),
           ],
         ),
@@ -494,7 +475,7 @@ class _SignupPageState extends State<SignupPage> {
       fillColor: Colors.white,
       contentPadding: const EdgeInsets.symmetric(
         horizontal: 16,
-        vertical: 17,
+        vertical: 19,
       ),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
@@ -518,36 +499,35 @@ class _SignupPageState extends State<SignupPage> {
     );
   }
 
-  // FOOTER
   Widget _buildFooter() {
     return Container(
+      width: double.infinity,
       color: green,
-      padding: const EdgeInsets.symmetric(
-        horizontal: 25,
-        vertical: 30,
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 28),
       child: const Text(
-        '© 2026 EcoLove. Faculty of Computer Science, University of Indonesia.',
+        '© 2026 EcoLove. Faculty of Computer Science,\nUniversity of Indonesia.',
         textAlign: TextAlign.center,
-        style: TextStyle(
-          color: Colors.white,
-          fontSize: 15,
-          height: 1.6,
-        ),
+        style: TextStyle(color: Colors.white, fontSize: 11, height: 1.5),
       ),
     );
   }
 }
 
-// PLANT ILLUSTRATION
-class RegisterPlantPainter extends CustomPainter {
+class PlantPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
-    const scale = 0.9;
+    final scale = (size.width / 180).clamp(
+      0.1,
+      size.height / 260,
+    );
 
     canvas.save();
 
-    canvas.translate(12, 0);
+    canvas.translate(
+      (size.width - 180 * scale) / 2,
+      (size.height - 260 * scale) / 2,
+    );
+
     canvas.scale(scale);
 
     final fillPaint = Paint()
@@ -561,7 +541,7 @@ class RegisterPlantPainter extends CustomPainter {
       ..strokeJoin = StrokeJoin.round;
 
     final stem = Path()
-      ..moveTo(90, 260)
+      ..moveTo(90, 245)
       ..lineTo(90, 75);
 
     canvas.drawPath(
@@ -569,7 +549,8 @@ class RegisterPlantPainter extends CustomPainter {
       Paint()
         ..color = const Color(0xFF2F803A)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 4,
+        ..strokeWidth = 4
+        ..strokeCap = StrokeCap.square,
     );
 
     final leftLeaf = Path()
@@ -596,7 +577,7 @@ class RegisterPlantPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant RegisterPlantPainter oldDelegate) {
+  bool shouldRepaint(covariant PlantPainter oldDelegate) {
     return false;
   }
 }
