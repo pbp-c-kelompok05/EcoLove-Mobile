@@ -1,22 +1,91 @@
+import 'package:ecolove/features/reviews/utils/api_client.dart';
 import 'package:ecolove/features/reviews/utils/models.dart';
 import 'package:flutter/material.dart';
 import 'package:ecolove/features/reviews/display/widgets.dart';
+import 'package:provider/provider.dart';
 
-class ReviewSection extends StatelessWidget {
-  const ReviewSection({super.key});
+class ReviewSection extends StatefulWidget {
+  final String itemId;
+
+  const ReviewSection(this.itemId, {super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final List<Review> dummyReviews = [
-      Review("0", "A", "A review", 1, 12, 13, false, true, false, false),
-      Review("2", "B", "B review", 5, 1123, 13, true, false, false, false)
-    ];
+  State<StatefulWidget> createState() => _ReviewSectionState();
+}
 
-    return Container(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        children: dummyReviews.map((review) => ReviewBubble(review)).toList(),
-      ),
+class _ReviewSectionState extends State<ReviewSection> {
+  late ReviewApiClient _apiClient;
+  late Future<List<Review>> _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _apiClient = ReviewApiClient(context);
+    _future = _apiClient.list(itemId: widget.itemId);
+  }
+  
+  Future<void> _reload() async {
+    final future = _apiClient.list(itemId: widget.itemId);
+    setState(() {
+      _future = future;
+    });
+    await future;
+  }
+  
+  @override
+  Widget build(BuildContext context) {
+    return Provider<ReviewApiClient>(
+      create: (context) => _apiClient,
+      builder: (context, child) => FutureBuilder<List<Review>>(
+        future: _future,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      snapshot.error.toString(),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(inherit: false),
+                    ),
+                    const SizedBox(height: 12),
+                    ElevatedButton.icon(
+                      onPressed: _reload,
+                      icon: const Icon(Icons.refresh),
+                      label: const Text(
+                        'Retry',
+                        style: TextStyle(inherit: false),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
+          return Container(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              children: snapshot.data != null && snapshot.data!.isNotEmpty
+                ? snapshot.data!.map((review) => ReviewBubble(review)).toList()
+                : [Center(
+                    child: Padding(
+                      padding: const .all(16),
+                      child: Text(
+                        "No review were given yet...",
+                        style: TextStyle(inherit: false),
+                      ),
+                    ),
+                  ),],
+            )
+          );
+        }
+      )
     );
   }
 }
