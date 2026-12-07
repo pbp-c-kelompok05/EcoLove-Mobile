@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:pbp_django_auth/pbp_django_auth.dart';
 import 'package:provider/provider.dart';
 
-import '../../../auth/presentation/pages/login_page.dart';
+import '../../../auth/pages/login_page.dart';
 import '../../models/event_model.dart';
 import '../../services/event_api_service.dart';
 

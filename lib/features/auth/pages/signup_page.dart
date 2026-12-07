@@ -5,6 +5,7 @@ import '../data/auth_service.dart';
 import '../../items/screens/marketplace_page.dart';
 import '../../education/presentation/pages/education_page.dart';
 import '../../events/presentation/pages/events_page.dart';
+import '../../home/presentation/landing_page.dart';
 
 class SignupPage extends StatefulWidget {
   const SignupPage({super.key});
@@ -123,7 +124,10 @@ class _SignupPageState extends State<SignupPage> {
   }
 
   void _goHome() {
-    Navigator.of(context).popUntil((route) => route.isFirst);
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute<void>(builder: (_) => const LandingPage()),
+      (route) => false,
+    );
   }
 
   void _openMarketplace() {

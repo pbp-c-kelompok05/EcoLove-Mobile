@@ -5,12 +5,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../data/auth_service.dart';
 import 'login_page.dart';
 import '../../items/screens/marketplace_page.dart';
+import '../../items/screens/my_marketplace_page.dart';
 import '../../education/presentation/pages/education_page.dart';
 import '../../events/presentation/pages/events_page.dart';
 import '../../home/presentation/landing_page.dart';
 
 class ProfilePage extends StatefulWidget {
-  const ProfilePage({super.key});
+  const ProfilePage({super.key, this.showAddresses = false});
+
+  final bool showAddresses;
 
   @override
   State<ProfilePage> createState() => _ProfilePageState();
@@ -657,15 +660,49 @@ class _ProfilePageState extends State<ProfilePage> {
                         padding: const EdgeInsets.fromLTRB(20, 28, 20, 36),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            _buildUserCard(initial),
-                            const SizedBox(height: 28),
-                            _buildAddressHeader(),
-                            const SizedBox(height: 14),
-                            _buildAddressList(),
-                            const SizedBox(height: 24),
-                            _buildLogoutButton(),
-                          ],
+                          children: widget.showAddresses
+                              ? [
+                                  _buildAddressHeader(),
+                                  const SizedBox(height: 14),
+                                  _buildAddressList(),
+                                  const SizedBox(height: 24),
+                                  _buildBackToProfileButton(),
+                                ]
+                              : [
+                                  _buildUserCard(initial),
+                                  const SizedBox(height: 28),
+                                  const Text(
+                                    'Account Menu',
+                                    style: TextStyle(
+                                      color: ink,
+                                      fontSize: 21,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 14),
+                                  _buildProfileMenuCard(
+                                    icon: Icons.location_on_outlined,
+                                    title: 'My Address',
+                                    subtitle: 'Manage your shipping addresses',
+                                    onTap: _openMyAddresses,
+                                  ),
+                                  const SizedBox(height: 12),
+                                  _buildProfileMenuCard(
+                                    icon: Icons.receipt_long_outlined,
+                                    title: 'My Purchases',
+                                    subtitle: 'View your purchased items',
+                                    onTap: _openMyPurchases,
+                                  ),
+                                  const SizedBox(height: 12),
+                                  _buildProfileMenuCard(
+                                    icon: Icons.storefront_outlined,
+                                    title: 'My Marketplace',
+                                    subtitle: 'Manage your listed products',
+                                    onTap: _openMyMarketplace,
+                                  ),
+                                  const SizedBox(height: 24),
+                                  _buildLogoutButton(),
+                                ],
                         ),
                       ),
                       _buildFooter(),
@@ -673,6 +710,94 @@ class _ProfilePageState extends State<ProfilePage> {
                   ),
                 ),
               ),
+      ),
+    );
+  }
+
+  Widget _buildProfileMenuCard({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: const Color(0xFFDDE5DC)),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE9F0E5),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(icon, color: green, size: 24),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: const TextStyle(
+                      color: ink, fontSize: 16, fontWeight: FontWeight.w700,
+                    )),
+                    const SizedBox(height: 4),
+                    Text(subtitle, style: const TextStyle(
+                      color: muted, fontSize: 12, height: 1.3,
+                    )),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right_rounded, color: muted),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openMyAddresses() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const ProfilePage(showAddresses: true)),
+    );
+  }
+
+  void _openMyMarketplace() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const MyMarketplacePage()),
+    );
+  }
+
+  void _openMyPurchases() {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Halaman My Purchases akan di hubungkan pada tahap berikutnya.'),
+      ),
+    );
+  }
+
+  Widget _buildBackToProfileButton() {
+    return OutlinedButton.icon(
+      onPressed: () => Navigator.pop(context),
+      icon: const Icon(Icons.arrow_back),
+      label: const Text('Back to Profile'),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: green,
+        side: const BorderSide(color: green),
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
     );
   }
