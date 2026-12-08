@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../auth/presentation/pages/login_page.dart';
 
@@ -169,8 +169,8 @@ class _LandingPageState extends State<LandingPage> {
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
                 colors: [
-                  Colors.black.withOpacity(0.20),
-                  Colors.black.withOpacity(0.68),
+                  Colors.black.withValues(alpha: 0.20),
+                  Colors.black.withValues(alpha: 0.68),
                 ],
               ),
             ),
@@ -249,7 +249,7 @@ class _LandingPageState extends State<LandingPage> {
           backgroundColor: filled ? green : Colors.transparent,
           foregroundColor: Colors.white,
           side: BorderSide(
-            color: filled ? green : Colors.white.withOpacity(0.75),
+            color: filled ? green : Colors.white.withValues(alpha: 0.75),
             width: 1,
           ),
           shape: RoundedRectangleBorder(
@@ -352,7 +352,7 @@ class _LandingPageState extends State<LandingPage> {
                     padding: const EdgeInsets.symmetric(horizontal: 18),
                     scrollDirection: Axis.horizontal,
                     itemCount: (products.length / 2).ceil(),
-                    separatorBuilder: (_, __) => const SizedBox(width: 18),
+                    separatorBuilder: (_, _) => const SizedBox(width: 18),
                     itemBuilder: (context, column) {
                       final first = products[column * 2];
                       final second = products[column * 2 + 1];
