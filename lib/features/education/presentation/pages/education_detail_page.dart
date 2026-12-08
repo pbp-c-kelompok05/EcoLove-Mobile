@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../../models/education_model.dart';
 import '../../services/education_api_service.dart';
+import 'education_form_page.dart';
 
 class EducationDetailPage extends StatefulWidget {
   final EducationArticle article;
@@ -21,8 +22,11 @@ class _EducationDetailPageState extends State<EducationDetailPage> {
   static const Color _ink = Color(0xFF1F3024);
   static const Color _muted = Color(0xFF68766B);
   static const Color _outlineBorder = Color(0xFF99BBA0);
+  static const Color _danger = Color(0xFFA63327);
 
   late EducationArticle _article;
+  EducationAuthStatus _authStatus = const EducationAuthStatus();
+  bool _isDeleting = false;
 
   @override
   void initState() {
@@ -34,14 +38,76 @@ class _EducationDetailPageState extends State<EducationDetailPage> {
   Future<void> _refreshDetail() async {
     final request = context.read<CookieRequest>();
     try {
-      final fresh = await EducationApiService.fetchArticleDetail(
-        request,
-        _article.id,
-      );
+      final results = await Future.wait<Object>([
+        EducationApiService.fetchAuthStatus(request),
+        EducationApiService.fetchArticleDetail(request, _article.id),
+      ]);
       if (!mounted) return;
-      setState(() => _article = fresh);
+      setState(() {
+        _authStatus = results[0] as EducationAuthStatus;
+        _article = results[1] as EducationArticle;
+      });
     } catch (_) {
       // Keep already-loaded article if refresh fails
+    }
+  }
+
+  Future<void> _openEditArticle() async {
+    final updated = await Navigator.of(context).push<EducationArticle?>(
+      MaterialPageRoute<EducationArticle?>(
+        builder: (_) => EducationFormPage(existingArticle: _article),
+      ),
+    );
+    if (updated != null && mounted) {
+      setState(() => _article = updated);
+    }
+  }
+
+  Future<void> _confirmDeleteArticle() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Hapus Artikel?'),
+        content: Text(
+          'Artikel "${_article.title}" akan dihapus permanen dari aplikasi dan web PWS.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: _danger,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _isDeleting = true);
+    final request = context.read<CookieRequest>();
+    try {
+      await EducationApiService.deleteArticle(request, _article.id);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Artikel berhasil dihapus.'),
+          backgroundColor: _green,
+        ),
+      );
+      Navigator.of(context).pop(true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isDeleting = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString())),
+      );
     }
   }
 
@@ -163,6 +229,59 @@ class _EducationDetailPageState extends State<EducationDetailPage> {
                           height: 1.7,
                         ),
                       ),
+                      if (_authStatus.canManage) ...[
+                        const SizedBox(height: 20),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: _isDeleting
+                                    ? null
+                                    : _openEditArticle,
+                                icon: const Icon(Icons.edit_outlined, size: 17),
+                                label: const Text('Edit artikel'),
+                                style: OutlinedButton.styleFrom(
+                                  backgroundColor: Colors.white,
+                                  foregroundColor: _green,
+                                  side: const BorderSide(color: _outlineBorder),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 11,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: ElevatedButton.icon(
+                                onPressed: _isDeleting
+                                    ? null
+                                    : _confirmDeleteArticle,
+                                icon: const Icon(
+                                  Icons.delete_outline,
+                                  size: 17,
+                                ),
+                                label: Text(
+                                  _isDeleting ? 'Menghapus…' : 'Hapus artikel',
+                                ),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: _danger,
+                                  foregroundColor: Colors.white,
+                                  elevation: 0,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 11,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                       const SizedBox(height: 24),
                       OutlinedButton(
                         onPressed: () => Navigator.of(context).pop(),
