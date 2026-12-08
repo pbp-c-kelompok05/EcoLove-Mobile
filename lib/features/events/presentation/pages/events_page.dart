@@ -7,6 +7,7 @@ import '../../models/event_model.dart';
 import '../../services/event_api_service.dart';
 import '../widgets/event_banner.dart';
 import 'event_detail_page.dart';
+import 'event_form_page.dart';
 
 class EventsPage extends StatefulWidget {
   const EventsPage({super.key});
@@ -32,6 +33,7 @@ class _EventsPageState extends State<EventsPage> {
   String _selectedStatus = 'all';
 
   List<EventItem> _events = [];
+  EventAuthStatus _authStatus = const EventAuthStatus();
   bool _isLoading = true;
   String? _errorMessage;
 
@@ -74,15 +76,19 @@ class _EventsPageState extends State<EventsPage> {
     });
 
     try {
-      final fetched = await EventApiService.fetchEvents(
-        request,
-        query: _appliedQuery,
-        category: _selectedCategory,
-        status: _selectedStatus,
-      );
+      final results = await Future.wait<Object>([
+        EventApiService.fetchAuthStatus(request),
+        EventApiService.fetchEvents(
+          request,
+          query: _appliedQuery,
+          category: _selectedCategory,
+          status: _selectedStatus,
+        ),
+      ]);
       if (!mounted) return;
       setState(() {
-        _events = fetched;
+        _authStatus = results[0] as EventAuthStatus;
+        _events = results[1] as List<EventItem>;
         _isLoading = false;
       });
     } catch (e) {
@@ -91,6 +97,15 @@ class _EventsPageState extends State<EventsPage> {
         _errorMessage = e.toString();
         _isLoading = false;
       });
+    }
+  }
+
+  Future<void> _openCreateEvent() async {
+    final created = await Navigator.of(context).push<EventItem?>(
+      MaterialPageRoute<EventItem?>(builder: (_) => const EventFormPage()),
+    );
+    if (created != null && mounted) {
+      _loadEvents();
     }
   }
 
@@ -244,6 +259,26 @@ class _EventsPageState extends State<EventsPage> {
                           ),
                         ],
                       ),
+                      if (_authStatus.canManage) ...[
+                        const SizedBox(height: 12),
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton.icon(
+                            onPressed: _openCreateEvent,
+                            icon: const Icon(Icons.add_rounded, size: 18),
+                            label: const Text('Buat event'),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: _green,
+                              foregroundColor: Colors.white,
+                              elevation: 0,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              padding: const EdgeInsets.symmetric(vertical: 11),
+                            ),
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 14),
                       Wrap(
                         spacing: 8,
@@ -468,7 +503,6 @@ class _EventsPageState extends State<EventsPage> {
   }
 
   Widget _buildHeader(BuildContext context) {
-    final request = context.watch<CookieRequest>();
     return Container(
       decoration: const BoxDecoration(
         gradient: LinearGradient(
@@ -505,7 +539,7 @@ class _EventsPageState extends State<EventsPage> {
             fit: BoxFit.contain,
           ),
           const Spacer(),
-          if (!request.loggedIn)
+          if (!_authStatus.authenticated)
             GestureDetector(
               onTap: () async {
                 await Navigator.of(context).push(
@@ -531,6 +565,22 @@ class _EventsPageState extends State<EventsPage> {
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
                   ),
+                ),
+              ),
+            )
+          else if (_authStatus.canManage)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: const Text(
+                'Editor',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ),

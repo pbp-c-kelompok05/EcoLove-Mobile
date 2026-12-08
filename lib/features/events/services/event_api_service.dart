@@ -2,8 +2,32 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:pbp_django_auth/pbp_django_auth.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/event_model.dart';
+
+class EventAuthStatus {
+  final bool authenticated;
+  final String username;
+  final bool isSuperuser;
+  final bool canManage;
+
+  const EventAuthStatus({
+    this.authenticated = false,
+    this.username = '',
+    this.isSuperuser = false,
+    this.canManage = false,
+  });
+
+  factory EventAuthStatus.fromJson(Map<String, dynamic> json) {
+    return EventAuthStatus(
+      authenticated: json['authenticated'] == true,
+      username: json['username']?.toString() ?? '',
+      isSuperuser: json['is_superuser'] == true,
+      canManage: json['can_manage'] == true,
+    );
+  }
+}
 
 class EventApiException implements Exception {
   final String message;
@@ -28,14 +52,20 @@ class EventApiService {
     return '$baseUrl$normalized';
   }
 
-  static Map<String, String> _buildHeaders(
+  static Future<Map<String, String>> _buildHeaders(
     CookieRequest request, {
     bool jsonBody = false,
-  }) {
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString('auth_token') ?? '';
+
     final headers = <String, String>{
       'Accept': 'application/json',
       ...request.headers,
     };
+    if (token.isNotEmpty) {
+      headers['Authorization'] = 'Token $token';
+    }
     if (jsonBody) {
       headers['Content-Type'] = 'application/json';
     }
@@ -60,7 +90,7 @@ class EventApiService {
         for (final entry in decoded.entries) {
           final val = entry.value;
           if (val is List && val.isNotEmpty) {
-            return val.first.toString();
+            return '${entry.key}: ${val.first}';
           }
           if (val is String && val.isNotEmpty) {
             return val;
@@ -71,6 +101,32 @@ class EventApiService {
       // Ignore non-JSON error bodies
     }
     return fallback;
+  }
+
+  static Future<EventAuthStatus> fetchAuthStatus(CookieRequest request) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/v1/events/me/');
+      final response = await http.get(
+        uri,
+        headers: await _buildHeaders(request),
+      );
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map<String, dynamic>) {
+          return EventAuthStatus.fromJson(decoded);
+        }
+      }
+    } catch (_) {
+      // Fall back to local token state if /me/ is unavailable
+    }
+
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString('auth_token') ?? '';
+    final username = prefs.getString('username') ?? '';
+    return EventAuthStatus(
+      authenticated: token.isNotEmpty || request.loggedIn,
+      username: username,
+    );
   }
 
   static Future<List<EventItem>> fetchEvents(
@@ -88,7 +144,10 @@ class EventApiService {
       queryParameters: params.isEmpty ? null : params,
     );
 
-    final response = await http.get(uri, headers: _buildHeaders(request));
+    final response = await http.get(
+      uri,
+      headers: await _buildHeaders(request),
+    );
     if (response.statusCode != 200) {
       throw EventApiException(
         _extractError(response, 'Gagal memuat daftar event dari server.'),
@@ -112,7 +171,10 @@ class EventApiService {
     String eventId,
   ) async {
     final uri = Uri.parse('$baseUrl/api/v1/events/$eventId/');
-    final response = await http.get(uri, headers: _buildHeaders(request));
+    final response = await http.get(
+      uri,
+      headers: await _buildHeaders(request),
+    );
     if (response.statusCode != 200) {
       throw EventApiException(
         _extractError(response, 'Gagal memuat detail event.'),
@@ -126,6 +188,93 @@ class EventApiService {
     return EventItem.fromJson(decoded);
   }
 
+  static Future<EventItem> createEvent(
+    CookieRequest request,
+    Map<String, dynamic> payload,
+  ) async {
+    final uri = Uri.parse('$baseUrl/api/v1/events/');
+    final response = await http.post(
+      uri,
+      headers: await _buildHeaders(request, jsonBody: true),
+      body: jsonEncode(payload),
+    );
+
+    if (response.statusCode == 401 || response.statusCode == 403) {
+      throw const EventApiException(
+        'Hanya akun admin/editor yang dapat membuat event.',
+        statusCode: 403,
+      );
+    }
+    if (response.statusCode != 201) {
+      throw EventApiException(
+        _extractError(response, 'Gagal membuat event baru.'),
+        statusCode: response.statusCode,
+      );
+    }
+
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map<String, dynamic>) {
+      throw const EventApiException('Format respons event tidak valid.');
+    }
+    return EventItem.fromJson(decoded);
+  }
+
+  static Future<EventItem> updateEvent(
+    CookieRequest request,
+    String eventId,
+    Map<String, dynamic> payload,
+  ) async {
+    final uri = Uri.parse('$baseUrl/api/v1/events/$eventId/');
+    final response = await http.patch(
+      uri,
+      headers: await _buildHeaders(request, jsonBody: true),
+      body: jsonEncode(payload),
+    );
+
+    if (response.statusCode == 401 || response.statusCode == 403) {
+      throw const EventApiException(
+        'Hanya akun admin/editor yang dapat mengubah event.',
+        statusCode: 403,
+      );
+    }
+    if (response.statusCode != 200) {
+      throw EventApiException(
+        _extractError(response, 'Gagal memperbarui event.'),
+        statusCode: response.statusCode,
+      );
+    }
+
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map<String, dynamic>) {
+      throw const EventApiException('Format respons event tidak valid.');
+    }
+    return EventItem.fromJson(decoded);
+  }
+
+  static Future<void> deleteEvent(
+    CookieRequest request,
+    String eventId,
+  ) async {
+    final uri = Uri.parse('$baseUrl/api/v1/events/$eventId/');
+    final response = await http.delete(
+      uri,
+      headers: await _buildHeaders(request),
+    );
+
+    if (response.statusCode == 401 || response.statusCode == 403) {
+      throw const EventApiException(
+        'Hanya akun admin/editor yang dapat menghapus event.',
+        statusCode: 403,
+      );
+    }
+    if (response.statusCode != 204 && response.statusCode != 200) {
+      throw EventApiException(
+        _extractError(response, 'Gagal menghapus event.'),
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
   static Future<EventItem> toggleParticipate(
     CookieRequest request,
     String eventId,
@@ -133,7 +282,7 @@ class EventApiService {
     final uri = Uri.parse('$baseUrl/api/v1/events/$eventId/participate/');
     final response = await http.post(
       uri,
-      headers: _buildHeaders(request, jsonBody: true),
+      headers: await _buildHeaders(request, jsonBody: true),
       body: jsonEncode(<String, dynamic>{}),
     );
 
@@ -162,7 +311,10 @@ class EventApiService {
     String eventId,
   ) async {
     final uri = Uri.parse('$baseUrl/api/v1/events/$eventId/comments/');
-    final response = await http.get(uri, headers: _buildHeaders(request));
+    final response = await http.get(
+      uri,
+      headers: await _buildHeaders(request),
+    );
     if (response.statusCode != 200) {
       throw EventApiException(
         _extractError(response, 'Gagal memuat komentar event.'),
@@ -189,7 +341,7 @@ class EventApiService {
     final uri = Uri.parse('$baseUrl/api/v1/events/$eventId/comments/');
     final response = await http.post(
       uri,
-      headers: _buildHeaders(request, jsonBody: true),
+      headers: await _buildHeaders(request, jsonBody: true),
       body: jsonEncode({'body': body}),
     );
 
@@ -220,7 +372,7 @@ class EventApiService {
     final uri = Uri.parse('$baseUrl/api/v1/events/comments/$commentId/');
     final response = await http.delete(
       uri,
-      headers: _buildHeaders(request),
+      headers: await _buildHeaders(request),
     );
 
     if (response.statusCode == 401 || response.statusCode == 403) {
