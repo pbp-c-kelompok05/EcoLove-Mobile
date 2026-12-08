@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 
-import '../../../auth/presentation/pages/login_page.dart';
+import '../../../auth/pages/login_page.dart';
 import '../../models/education_model.dart';
 import '../widgets/education_banner.dart';
 import 'education_detail_page.dart';
+
 
 class EducationPage extends StatefulWidget {
   const EducationPage({super.key});
