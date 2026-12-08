@@ -1,6 +1,14 @@
-
-import 'package:material_ui/material_ui.dart';
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+import '../data/auth_service.dart';
+import 'profile_page.dart';
 import 'signup_page.dart';
+import '../../items/screens/marketplace_page.dart';
+import '../../education/presentation/pages/education_page.dart';
+import '../../events/presentation/pages/events_page.dart';
+import '../../home/presentation/landing_page.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -15,6 +23,7 @@ class _LoginPageState extends State<LoginPage> {
   final _passwordController = TextEditingController();
 
   bool _hidePassword = true;
+  bool _isLoading = false;
 
   static const green = Color(0xFF287D35);
   static const cream = Color(0xFFFAF7F0);
@@ -28,30 +37,109 @@ class _LoginPageState extends State<LoginPage> {
     super.dispose();
   }
 
-  void _submitLogin() {
-    if (!_formKey.currentState!.validate()) return;
+  Future<void> _submitLogin() async {
+    if (!_formKey.currentState!.validate() || _isLoading) return;
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Form login siap. Integrasi Django API belum dipasang.',
+    setState(() => _isLoading = true);
+
+    final username = _usernameController.text.trim();
+    final password = _passwordController.text;
+
+    try {
+      final response = await http.post(
+        Uri.parse('${AuthService.baseUrl}/login/'),
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: jsonEncode({
+          'username': username,
+          'password': password,
+        }),
+      );
+
+      final data = jsonDecode(response.body);
+
+      if (response.statusCode == 200) {
+        final prefs = await SharedPreferences.getInstance();
+        final userMap = data['user'] as Map<String, dynamic>?;
+
+        await prefs.setString('auth_token', data['token'] ?? '');
+        await prefs.setString(
+          'username',
+          userMap?['username'] ?? username,
+        );
+        await prefs.setString(
+          'email',
+          userMap?['email'] ?? '',
+        );
+
+        if (!mounted) return;
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Login berhasil!'),
+            backgroundColor: green,
+          ),
+        );
+
+        if (Navigator.canPop(context)) {
+          Navigator.of(context).pop(true);
+        } else {
+          Navigator.of(context).pushReplacement(
+            MaterialPageRoute(builder: (_) => const ProfilePage()),
+          );
+        }
+      } else {
+        if (!mounted) return;
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              data['message'] ?? 'Login gagal.',
+            ),
+            backgroundColor: const Color(0xFFC62828),
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Tidak dapat terhubung ke server: $e'),
+          backgroundColor: const Color(0xFFC62828),
         ),
-      ),
-    );
-  }
-
-  void _showMessage(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
   }
 
   void _goHome() {
-    if (Navigator.canPop(context)) {
-      Navigator.pop(context);
-    } else {
-      _showMessage('Kamu sedang berada di halaman Login.');
-    }
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute<void>(builder: (_) => const LandingPage()),
+      (route) => false,
+    );
+  }
+
+  void _openMarketplace() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const MarketplacePage()),
+    );
+  }
+
+  void _openEvents() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const EventsPage()),
+    );
+  }
+
+  void _openEducation() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const EducationPage()),
+    );
   }
 
   @override
@@ -59,16 +147,14 @@ class _LoginPageState extends State<LoginPage> {
     return Scaffold(
       backgroundColor: cream,
       body: SafeArea(
+        bottom: false,
         child: SingleChildScrollView(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _buildHeader(),
-
               _buildWelcomeSection(),
-
               _buildLoginForm(),
-
               _buildFooter(),
             ],
           ),
@@ -77,24 +163,18 @@ class _LoginPageState extends State<LoginPage> {
     );
   }
 
-  // HEADER
   Widget _buildHeader() {
     return Container(
-      height: 168,
       decoration: const BoxDecoration(
         gradient: LinearGradient(
-          colors: [
-            Color(0xFF1D3428),
-            Color(0xFF76A97A),
-          ],
+          colors: [Color(0xFF102719), Color(0xFF347C38)],
           begin: Alignment.centerLeft,
           end: Alignment.centerRight,
         ),
       ),
+      padding: const EdgeInsets.fromLTRB(16, 18, 16, 17),
       child: Column(
         children: [
-          const SizedBox(height: 10),
-
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -102,42 +182,43 @@ class _LoginPageState extends State<LoginPage> {
                 'EcoLove',
                 style: TextStyle(
                   color: Colors.white,
-                  fontSize: 28,
+                  fontSize: 25,
                   fontWeight: FontWeight.w700,
+                  letterSpacing: -0.5,
                 ),
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 5),
               Image.asset(
                 'assets/images/ecolove_logo.png',
                 width: 31,
                 height: 31,
                 fit: BoxFit.contain,
+                errorBuilder: (context, error, stackTrace) {
+                  return const Icon(
+                    Icons.eco_rounded,
+                    color: Colors.white,
+                    size: 28,
+                  );
+                },
               ),
             ],
           ),
-
-          const SizedBox(height: 19),
-
+          const SizedBox(height: 14),
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
               _navItem('Home', _goHome),
-              _navItem('Marketplace', _goHome),
-              _navItem('Events', _goHome),
-              _navItem('Education', _goHome),
+              _navItem('Marketplace', _openMarketplace),
+              _navItem('Events', _openEvents),
+              _navItem('Education', _openEducation),
             ],
           ),
-
-          const SizedBox(height: 9),
-
+          const SizedBox(height: 12),
           Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: 20,
-              vertical: 7,
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
             decoration: BoxDecoration(
               color: green,
-              borderRadius: BorderRadius.circular(30),
+              borderRadius: BorderRadius.circular(20),
             ),
             child: const Text(
               'Login',
@@ -153,21 +234,24 @@ class _LoginPageState extends State<LoginPage> {
     );
   }
 
-  Widget _navItem(String title, VoidCallback onTap) {
+  Widget _navItem(String label, VoidCallback onTap) {
     return InkWell(
       onTap: onTap,
-      child: Text(
-        title,
-        style: const TextStyle(
-          color: Colors.white,
-          fontSize: 12,
-          fontWeight: FontWeight.w500,
+      borderRadius: BorderRadius.circular(6),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+        child: Text(
+          label,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
+          ),
         ),
       ),
     );
   }
 
-  // WELCOME SECTION
   Widget _buildWelcomeSection() {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 20),
@@ -181,7 +265,6 @@ class _LoginPageState extends State<LoginPage> {
       child: Column(
         children: [
           const SizedBox(height: 35),
-
           SizedBox(
             height: 265,
             width: 220,
@@ -189,9 +272,7 @@ class _LoginPageState extends State<LoginPage> {
               painter: PlantPainter(),
             ),
           ),
-
           const SizedBox(height: 20),
-
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: 20),
             child: Align(
@@ -206,9 +287,7 @@ class _LoginPageState extends State<LoginPage> {
               ),
             ),
           ),
-
           const SizedBox(height: 30),
-
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: 20),
             child: Text(
@@ -225,7 +304,6 @@ class _LoginPageState extends State<LoginPage> {
     );
   }
 
-  // LOGIN FORM
   Widget _buildLoginForm() {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 42, 20, 38),
@@ -242,9 +320,7 @@ class _LoginPageState extends State<LoginPage> {
                 fontWeight: FontWeight.w800,
               ),
             ),
-
             const SizedBox(height: 9),
-
             const Text(
               'Continue your eco-friendly journey.',
               style: TextStyle(
@@ -252,13 +328,9 @@ class _LoginPageState extends State<LoginPage> {
                 fontSize: 17,
               ),
             ),
-
             const SizedBox(height: 36),
-
             _fieldLabel('Username'),
-
             const SizedBox(height: 9),
-
             TextFormField(
               controller: _usernameController,
               textInputAction: TextInputAction.next,
@@ -272,13 +344,9 @@ class _LoginPageState extends State<LoginPage> {
                 return null;
               },
             ),
-
             const SizedBox(height: 34),
-
             _fieldLabel('Password'),
-
             const SizedBox(height: 9),
-
             TextFormField(
               controller: _passwordController,
               obscureText: _hidePassword,
@@ -308,14 +376,12 @@ class _LoginPageState extends State<LoginPage> {
                 return null;
               },
             ),
-
             const SizedBox(height: 32),
-
             SizedBox(
               width: double.infinity,
               height: 49,
               child: FilledButton(
-                onPressed: _submitLogin,
+                onPressed: _isLoading ? null : _submitLogin,
                 style: FilledButton.styleFrom(
                   backgroundColor: green,
                   foregroundColor: Colors.white,
@@ -323,18 +389,25 @@ class _LoginPageState extends State<LoginPage> {
                     borderRadius: BorderRadius.circular(12),
                   ),
                 ),
-                child: const Text(
-                  'Log In',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
+                child: _isLoading
+                    ? const SizedBox(
+                        height: 20,
+                        width: 20,
+                        child: CircularProgressIndicator(
+                          color: Colors.white,
+                          strokeWidth: 2,
+                        ),
+                      )
+                    : const Text(
+                        'Log In',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
               ),
             ),
-
             const SizedBox(height: 32),
-
             Wrap(
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
@@ -365,9 +438,7 @@ class _LoginPageState extends State<LoginPage> {
                 ),
               ],
             ),
-
             const SizedBox(height: 10),
-
             const Text(
               'You will return to your destination page after logging in.',
               style: TextStyle(
@@ -428,29 +499,20 @@ class _LoginPageState extends State<LoginPage> {
     );
   }
 
-  // FOOTER
   Widget _buildFooter() {
     return Container(
       width: double.infinity,
       color: green,
-      padding: const EdgeInsets.symmetric(
-        horizontal: 25,
-        vertical: 30,
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 28),
       child: const Text(
-        '© 2026 EcoLove. Faculty of Computer Science, University of Indonesia.',
+        '© 2026 EcoLove. Faculty of Computer Science,\nUniversity of Indonesia.',
         textAlign: TextAlign.center,
-        style: TextStyle(
-          color: Colors.white,
-          fontSize: 15,
-          height: 1.6,
-        ),
+        style: TextStyle(color: Colors.white, fontSize: 11, height: 1.5),
       ),
     );
   }
 }
 
-// PLANT ILLUSTRATION
 class PlantPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {

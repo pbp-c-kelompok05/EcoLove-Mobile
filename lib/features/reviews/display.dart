@@ -1,5 +1,5 @@
 import 'package:ecolove/features/reviews/models.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:ecolove/features/reviews/widgets.dart';
 
 class ReviewSection extends StatelessWidget {

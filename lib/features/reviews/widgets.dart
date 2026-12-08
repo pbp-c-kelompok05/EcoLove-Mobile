@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:ecolove/features/reviews/models.dart';
 
 class ReviewBubble extends StatefulWidget {
