@@ -62,30 +62,41 @@ class _LandingPageState extends State<LandingPage> {
 
   Future<void> _openProtectedMarketplace() async {
     if (_isLoggedIn) {
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => const MarketplacePage(),
-        ),
-      );
+      await _openMarketplace();
       return;
     }
 
+    final loggedIn = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => const LoginPage(showRedirectHint: true),
+      ),
+    );
+    await _checkLoginStatus();
+
+    if ((loggedIn == true || _isLoggedIn) && mounted) {
+      await _openMarketplace();
+    }
+  }
+
+  Future<void> _openMarketplace() async {
     await Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const LoginPage()),
+      MaterialPageRoute<void>(builder: (_) => const MarketplacePage()),
     );
     await _checkLoginStatus();
   }
 
-  void _openEvents() {
-    Navigator.of(context).push(
+  Future<void> _openEvents() async {
+    await Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => const EventsPage()),
     );
+    await _checkLoginStatus();
   }
 
-  void _openEducation() {
-    Navigator.of(context).push(
+  Future<void> _openEducation() async {
+    await Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => const EducationPage()),
     );
+    await _checkLoginStatus();
   }
 
   @override
@@ -156,13 +167,7 @@ class _LandingPageState extends State<LandingPage> {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               _navItem('Home', () => _goTo(_homeKey)),
-              _navItem('Marketplace', () {
-                Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => const MarketplacePage(),
-                  ),
-                );
-              }),
+              _navItem('Marketplace', _openMarketplace),
               _navItem('Events', _openEvents),
               _navItem('Education', _openEducation),
             ],
@@ -222,8 +227,8 @@ class _LandingPageState extends State<LandingPage> {
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
                 colors: [
-                  Colors.black.withOpacity(0.20),
-                  Colors.black.withOpacity(0.68),
+                  Colors.black.withValues(alpha: 0.20),
+                  Colors.black.withValues(alpha: 0.68),
                 ],
               ),
             ),
@@ -272,13 +277,7 @@ class _LandingPageState extends State<LandingPage> {
                 _heroButton(
                   label: 'EXPLORE MARKETPLACE',
                   filled: true,
-                  onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const MarketplacePage(),
-                      ),
-                    );
-                  },
+                  onTap: _openMarketplace,
                 ),
                 const SizedBox(height: 8),
                 _heroButton(
@@ -308,7 +307,7 @@ class _LandingPageState extends State<LandingPage> {
           backgroundColor: filled ? green : Colors.transparent,
           foregroundColor: Colors.white,
           side: BorderSide(
-            color: filled ? green : Colors.white.withOpacity(0.75),
+            color: filled ? green : Colors.white.withValues(alpha: 0.75),
             width: 1,
           ),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(3)),
@@ -425,13 +424,6 @@ class _LandingPageState extends State<LandingPage> {
     );
   }
 
-  void _openMarketplace() {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const MarketplacePage()),
-    );
-  }
-
-
   Widget _outlineWord(String text, double fontSize) {
     return Text(
       text,
@@ -447,146 +439,141 @@ class _LandingPageState extends State<LandingPage> {
     );
   }
 
+  Widget _buildCommunity() {
+    final events = [
+      'assets/images/18.jpg',
+      'assets/images/19.jpg',
+      'assets/images/20.jpg',
+      'assets/images/21.jpg',
+    ];
 
-    Widget _buildCommunity() {
-      final events = [
-        'assets/images/18.jpg',
-        'assets/images/19.jpg',
-        'assets/images/20.jpg',
-        'assets/images/21.jpg',
-      ];
-
-      return Container(
-        key: _eventsKey,
-        color: mint,
-        padding: const EdgeInsets.fromLTRB(20, 78, 20, 65),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'COMMUNITY',
-              style: TextStyle(
-                fontSize: 11,
-                letterSpacing: 1,
-                fontWeight: FontWeight.w600,
-              ),
+    return Container(
+      key: _eventsKey,
+      color: mint,
+      padding: const EdgeInsets.fromLTRB(20, 78, 20, 65),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'COMMUNITY',
+            style: TextStyle(
+              fontSize: 11,
+              letterSpacing: 1,
+              fontWeight: FontWeight.w600,
             ),
-            const SizedBox(height: 8),
-            const Text(
-              'Join Sustainable\nActivities',
-              style: TextStyle(
-                fontSize: 36,
-                height: 1.35,
-                fontWeight: FontWeight.w700,
-              ),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Join Sustainable\nActivities',
+            style: TextStyle(
+              fontSize: 36,
+              height: 1.35,
+              fontWeight: FontWeight.w700,
             ),
-            const SizedBox(height: 7),
-            const Text(
-              'Find events that help you live more\nsustainably.',
-              style: TextStyle(
-                fontSize: 15,
-                height: 1.55,
-              ),
+          ),
+          const SizedBox(height: 7),
+          const Text(
+            'Find events that help you live more\nsustainably.',
+            style: TextStyle(
+              fontSize: 15,
+              height: 1.55,
             ),
-            const SizedBox(height: 30),
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final crossAxisCount =
-                    constraints.maxWidth > 700 ? 2 : 1;
+          ),
+          const SizedBox(height: 30),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final crossAxisCount = constraints.maxWidth > 700 ? 2 : 1;
 
-                return GridView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: events.length,
-                  gridDelegate:
-                      SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: crossAxisCount,
-                    crossAxisSpacing: 18,
-                    mainAxisSpacing: 18,
-                    childAspectRatio: 1.5,
-                  ),
-                  itemBuilder: (context, index) {
-                    bool showButton = false;
+              return GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: events.length,
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: crossAxisCount,
+                  crossAxisSpacing: 18,
+                  mainAxisSpacing: 18,
+                  childAspectRatio: 1.5,
+                ),
+                itemBuilder: (context, index) {
+                  bool showButton = false;
 
-                    return StatefulBuilder(
-                      builder: (context, setCardState) {
-                        return MouseRegion(
-                          onEnter: (_) {
+                  return StatefulBuilder(
+                    builder: (context, setCardState) {
+                      return MouseRegion(
+                        onEnter: (_) {
+                          setCardState(() {
+                            showButton = true;
+                          });
+                        },
+                        onExit: (_) {
+                          setCardState(() {
+                            showButton = false;
+                          });
+                        },
+                        child: GestureDetector(
+                          onTap: () {
                             setCardState(() {
                               showButton = true;
                             });
                           },
-                          onExit: (_) {
-                            setCardState(() {
-                              showButton = false;
-                            });
-                          },
-                          child: GestureDetector(
-                            onTap: () {
-                              setCardState(() {
-                                showButton = true;
-                              });
-                            },
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(12),
-                              child: Stack(
-                                fit: StackFit.expand,
-                                children: [
-                                  Image.asset(
-                                    events[index],
-                                    fit: BoxFit.cover,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                Image.asset(
+                                  events[index],
+                                  fit: BoxFit.cover,
+                                ),
+                                AnimatedOpacity(
+                                  opacity: showButton ? 1 : 0,
+                                  duration: const Duration(
+                                    milliseconds: 200,
                                   ),
-                                  AnimatedOpacity(
-                                    opacity: showButton ? 1 : 0,
-                                    duration: const Duration(
-                                      milliseconds: 200,
+                                  child: Container(
+                                    color: Colors.black.withValues(
+                                      alpha: 0.35,
                                     ),
-                                    child: Container(
-                                      color: Colors.black.withValues(
-                                        alpha: 0.35,
-                                      ),
-                                      alignment: Alignment.center,
-                                      child: ElevatedButton(
-                                        onPressed: _openEvents,
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor:
-                                              const Color(0xFF287D35),
-                                          foregroundColor: Colors.white,
-                                          padding:
-                                              const EdgeInsets.symmetric(
-                                            horizontal: 22,
-                                            vertical: 15,
-                                          ),
-                                          shape: RoundedRectangleBorder(
-                                            borderRadius:
-                                                BorderRadius.circular(8),
-                                          ),
+                                    alignment: Alignment.center,
+                                    child: ElevatedButton(
+                                      onPressed: _openEvents,
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor:
+                                            const Color(0xFF287D35),
+                                        foregroundColor: Colors.white,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 22,
+                                          vertical: 15,
                                         ),
-                                        child: const Text(
-                                          'Go to Events →',
-                                          style: TextStyle(
-                                            fontWeight: FontWeight.w600,
-                                          ),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                        ),
+                                      ),
+                                      child: const Text(
+                                        'Go to Events →',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w600,
                                         ),
                                       ),
                                     ),
                                   ),
-                                ],
-                              ),
+                                ),
+                              ],
                             ),
                           ),
-                        );
-                      },
-                    );
-                  },
-                );
-              },
-            ),
-          ],
-        ),
-      );
-    }
-
+                        ),
+                      );
+                    },
+                  );
+                },
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _buildFooter() {
     return Container(
@@ -612,7 +599,6 @@ class _MarketplaceMarquee extends StatefulWidget {
   final VoidCallback onTap;
 
   const _MarketplaceMarquee({
-    super.key,
     required this.products,
     required this.onTap,
   });
@@ -695,8 +681,7 @@ class _MarketplaceMarqueeState extends State<_MarketplaceMarquee>
             physics: const BouncingScrollPhysics(),
             padding: const EdgeInsets.symmetric(horizontal: 18),
             itemCount: columns * 2,
-            separatorBuilder: (_, __) => const SizedBox(width: _spacing),
-            itemBuilder: (context, index) {
+            separatorBuilder: (_, _) => const SizedBox(width: _spacing),            itemBuilder: (context, index) {
               final column = index % columns;
               final firstIndex = column * 2;
               final secondIndex = firstIndex + 1;
@@ -757,7 +742,7 @@ class _MarketplaceCardState extends State<_MarketplaceCard> {
                     opacity: _hovered ? 1 : 0,
                     duration: const Duration(milliseconds: 250),
                     child: Container(
-                      color: Colors.black.withOpacity(0.45),
+                      color: Colors.black.withValues(alpha: 0.45),
                       alignment: Alignment.center,
                       padding: const EdgeInsets.all(16),
                       child: Container(
