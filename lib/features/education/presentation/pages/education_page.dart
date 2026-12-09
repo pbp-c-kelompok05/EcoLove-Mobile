@@ -44,7 +44,9 @@ class _EducationPageState extends State<EducationPage> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _loadArticles());
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _loadArticles(refreshAuth: true),
+    );
   }
 
   @override
@@ -56,7 +58,7 @@ class _EducationPageState extends State<EducationPage> {
   bool get _hasActiveFilters =>
       _appliedQuery.isNotEmpty || _selectedCategory != 'all';
 
-  Future<void> _loadArticles() async {
+  Future<void> _loadArticles({bool refreshAuth = false}) async {
     final request = context.read<CookieRequest>();
     setState(() {
       _isLoading = true;
@@ -64,20 +66,30 @@ class _EducationPageState extends State<EducationPage> {
     });
 
     try {
-      final results = await Future.wait<Object>([
-        EducationApiService.fetchAuthStatus(request),
-        EducationApiService.fetchArticles(
-          request,
-          query: _appliedQuery,
-          category: _selectedCategory,
-        ),
-      ]);
-      if (!mounted) return;
-      setState(() {
-        _authStatus = results[0] as EducationAuthStatus;
-        _articles = results[1] as List<EducationArticle>;
-        _isLoading = false;
-      });
+      final articlesFuture = EducationApiService.fetchArticles(
+        request,
+        query: _appliedQuery,
+        category: _selectedCategory,
+      );
+      if (refreshAuth) {
+        final results = await Future.wait<Object>([
+          EducationApiService.fetchAuthStatus(request),
+          articlesFuture,
+        ]);
+        if (!mounted) return;
+        setState(() {
+          _authStatus = results[0] as EducationAuthStatus;
+          _articles = results[1] as List<EducationArticle>;
+          _isLoading = false;
+        });
+      } else {
+        final fetched = await articlesFuture;
+        if (!mounted) return;
+        setState(() {
+          _articles = fetched;
+          _isLoading = false;
+        });
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -120,7 +132,7 @@ class _EducationPageState extends State<EducationPage> {
         bottom: false,
         child: RefreshIndicator(
           color: _green,
-          onRefresh: _loadArticles,
+          onRefresh: () => _loadArticles(refreshAuth: true),
           child: SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
             child: Column(
@@ -180,8 +192,7 @@ class _EducationPageState extends State<EducationPage> {
                               onSubmitted: (_) => _applySearch(),
                               style: const TextStyle(color: _ink, fontSize: 14),
                               decoration: InputDecoration(
-                                hintText:
-                                    'Cari panduan yang ingin kamu pelajari…',
+                                hintText: 'Cari panduan edukasi…',
                                 hintStyle: const TextStyle(
                                   color: _muted,
                                   fontSize: 14,
@@ -218,6 +229,7 @@ class _EducationPageState extends State<EducationPage> {
                                 horizontal: 18,
                                 vertical: 12,
                               ),
+                              minimumSize: const Size(0, 44),
                             ),
                             child: const Text(
                               'Cari',
@@ -479,7 +491,7 @@ class _EducationPageState extends State<EducationPage> {
                   MaterialPageRoute<void>(builder: (_) => const LoginPage()),
                 );
                 if (mounted) {
-                  _loadArticles();
+                  _loadArticles(refreshAuth: true);
                 }
               },
               child: Container(
