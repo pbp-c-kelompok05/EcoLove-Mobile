@@ -67,9 +67,12 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
   @override
   Widget build(BuildContext context) {
     final request = context.watch<CookieRequest>();
-    final loggedInUsername = request.jsonData['username']?.toString();
+    final loggedInUsername =
+        (request.jsonData['user']?['username'] ?? request.jsonData['username'])
+            ?.toString();
     final isOwner = widget.item.isOwner ||
-        (loggedInUsername != null &&
+        (request.loggedIn &&
+            loggedInUsername != null &&
             loggedInUsername.isNotEmpty &&
             loggedInUsername == widget.item.seller);
 
