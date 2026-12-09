@@ -1,7 +1,11 @@
+import 'package:ecolove/features/auth/data/auth_service.dart';
+import 'package:ecolove/features/auth/pages/login_page.dart';
+import 'package:ecolove/features/reviews/display/widgets.dart';
 import 'package:ecolove/features/reviews/utils/api_client.dart';
 import 'package:ecolove/features/reviews/utils/models.dart';
 import 'package:flutter/material.dart';
-import 'package:ecolove/features/reviews/display/widgets.dart';
+import 'package:pbp_django_auth/pbp_django_auth.dart';
+import 'package:provider/provider.dart';
 
 class ReviewSection extends StatefulWidget {
   final String itemId;
@@ -20,22 +24,54 @@ class _ReviewSectionState extends State<ReviewSection> {
     super.initState();
     _future = ReviewApiClient.list(itemId: widget.itemId);
   }
-  
+
   Future<void> _reload() async {
     final future = ReviewApiClient.list(itemId: widget.itemId);
+    if (!mounted) return;
     setState(() {
       _future = future;
     });
     await future;
   }
-  
+
+  Future<void> _openAddReviewDialog() async {
+    final cookieLoggedIn = context.read<CookieRequest>().loggedIn;
+    final tokenLoggedIn = await AuthService.isLoggedIn();
+    if (!mounted) return;
+
+    if (!cookieLoggedIn && !tokenLoggedIn) {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const LoginPage()),
+      );
+      if (mounted) await _reload();
+      return;
+    }
+
+    await showDialog<void>(
+      context: context,
+      builder: (_) => Dialog(
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: ReviewForm(
+            itemId: widget.itemId,
+            onSubmit: _reload,
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<List<Review>>(
       future: _future,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(child: CircularProgressIndicator());
+          return const Padding(
+            padding: EdgeInsets.symmetric(vertical: 20),
+            child: Center(child: CircularProgressIndicator()),
+          );
         }
         if (snapshot.hasError) {
           return Center(
@@ -47,65 +83,70 @@ class _ReviewSectionState extends State<ReviewSection> {
                   Text(
                     snapshot.error.toString(),
                     textAlign: TextAlign.center,
-                    style: TextStyle(inherit: false),
                   ),
                   const SizedBox(height: 12),
                   ElevatedButton.icon(
                     onPressed: _reload,
                     icon: const Icon(Icons.refresh),
-                    label: const Text(
-                      'Retry',
-                      style: TextStyle(inherit: false),
-                    ),
+                    label: const Text('Retry'),
                   ),
                 ],
               ),
             ),
           );
         }
-        return Container(
-          padding: const EdgeInsets.all(20),
+
+        final reviews = snapshot.data ?? const <Review>[];
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
           child: Column(
-            children: snapshot.data != null && snapshot.data!.isNotEmpty
-              ? <Widget>[
-                  Align(
-                    alignment: Alignment.bottomCenter,
-                    child: Padding(
-                      padding: const EdgeInsets.all(8.0),
-                      child: ElevatedButton(
-                        style: ButtonStyle(
-                          backgroundColor:
-                              WidgetStateProperty.all(Colors.green),
-                        ),
-                        onPressed: () => showDialog(
-                          context: context,
-                          builder: (context) => Dialog(
-                            child: ReviewForm(
-                              itemId: widget.itemId,
-                              onSubmit: () => _reload(),
-                            ),
-                          )
-                        ),
-                        child: const Text(
-                          "Add Review",
-                          style: TextStyle(color: Colors.white),
-                        ),
-                      ),
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Reviews (${reviews.length})',
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF1F2A1E),
                     ),
                   ),
-                ] + snapshot.data!.map((review) => ReviewBubble(review)).toList()
-              : [Center(
-                  child: Padding(
-                    padding: const .all(16),
-                    child: Text(
-                      "No review were given yet...",
-                      style: TextStyle(inherit: false),
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF3A7233),
+                      foregroundColor: Colors.white,
+                    ),
+                    onPressed: _openAddReviewDialog,
+                    icon: const Icon(Icons.rate_review_outlined, size: 18),
+                    label: const Text('Add Review'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              if (reviews.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Center(
+                    child: Text('No reviews yet. Be the first to review!'),
+                  ),
+                )
+              else
+                ...reviews.map(
+                  (review) => Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: ReviewBubble(
+                      review,
+                      itemId: widget.itemId,
+                      onChanged: _reload,
                     ),
                   ),
-                ),],
-          )
+                ),
+            ],
+          ),
         );
-      }
+      },
     );
   }
 }

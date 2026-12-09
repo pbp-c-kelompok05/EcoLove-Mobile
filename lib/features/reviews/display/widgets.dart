@@ -1,110 +1,218 @@
+import 'package:ecolove/features/auth/data/auth_service.dart';
 import 'package:ecolove/features/auth/pages/login_page.dart';
 import 'package:ecolove/features/reviews/utils/api_client.dart';
-import 'package:flutter/material.dart';
 import 'package:ecolove/features/reviews/utils/models.dart';
+import 'package:flutter/material.dart';
 import 'package:pbp_django_auth/pbp_django_auth.dart';
 import 'package:provider/provider.dart';
 
-// ignore: must_be_immutable
 class ReviewBubble extends StatefulWidget {
-  Review review;
+  final Review review;
+  final String itemId;
+  final Future<void> Function()? onChanged;
 
-  ReviewBubble(this.review, {super.key});
+  const ReviewBubble(
+    this.review, {
+    this.itemId = '',
+    this.onChanged,
+    super.key,
+  });
 
   @override
   State<ReviewBubble> createState() => _ReviewBubbleState();
-
-  Future<void> _like(BuildContext context) async {
-    review = await ReviewApiClient
-      .like(review);
-  }
-
-  Future<void> _dislike(BuildContext context) async {
-    review = await ReviewApiClient
-      .dislike(review);
-  }
 }
 
 class _ReviewBubbleState extends State<ReviewBubble> {
+  late Review _review;
+  bool _isBusy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _review = widget.review;
+  }
+
+  @override
+  void didUpdateWidget(covariant ReviewBubble oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.review != widget.review) {
+      _review = widget.review;
+    }
+  }
+
+  Future<bool> _ensureAuthenticated() async {
+    final cookieLoggedIn = context.read<CookieRequest>().loggedIn;
+    final tokenLoggedIn = await AuthService.isLoggedIn();
+    if (!mounted) return false;
+    if (cookieLoggedIn || tokenLoggedIn) return true;
+
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const LoginPage()),
+    );
+    return false;
+  }
+
+  Future<void> _toggleReaction({required bool isLike}) async {
+    if (_isBusy) return;
+    if (!await _ensureAuthenticated()) return;
+    if (!mounted) return;
+
+    setState(() => _isBusy = true);
+    try {
+      final updated = isLike
+          ? await ReviewApiClient.like(_review)
+          : await ReviewApiClient.dislike(_review);
+      if (!mounted) return;
+      setState(() => _review = updated);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text('Reaction failed (${e.statusCode}).')),
+        );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text('Unable to update reaction.')),
+        );
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
+  }
+
+  Future<void> _openEditDialog() async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => Dialog(
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: ReviewForm(
+            itemId: widget.itemId,
+            review: _review,
+            onSubmit: () async {
+              if (widget.onChanged != null) {
+                await widget.onChanged!();
+              }
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _deleteReview() async {
+    if (_isBusy) return;
+    setState(() => _isBusy = true);
+    try {
+      await ReviewApiClient.delete(_review);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('Review deleted.')));
+      if (widget.onChanged != null) {
+        await widget.onChanged!();
+      }
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text('Delete failed (${e.statusCode}).')),
+        );
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final isLiked = _review.isLiked == true;
+    final isDisliked = _review.isDisliked == true;
+    final canEdit = _review.isOwner == true;
+    final canDelete = _review.isDeletable == true || _review.isOwner == true;
+
     return Material(
       color: Colors.white,
-      borderRadius: BorderRadius.circular(6),
+      borderRadius: BorderRadius.circular(10),
       child: Container(
-        padding: EdgeInsets.all(6),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: Colors.grey.shade200),
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text("${widget.review.owner} ⭐(${widget.review.rating})"),
-            const SizedBox(height: 6),
-            Text(widget.review.text),
-            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '${_review.owner ?? "User"} ⭐(${_review.rating})',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
+                if (canEdit)
+                  IconButton(
+                    icon: const Icon(Icons.edit_outlined, size: 18),
+                    tooltip: 'Edit review',
+                    onPressed: _isBusy ? null : _openEditDialog,
+                  ),
+                if (canDelete)
+                  IconButton(
+                    icon: const Icon(
+                      Icons.delete_outline,
+                      size: 18,
+                      color: Colors.red,
+                    ),
+                    tooltip: 'Delete review',
+                    onPressed: _isBusy ? null : _deleteReview,
+                  ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(_review.text),
+            const SizedBox(height: 8),
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
                 Material(
-                  color: widget.review.isLiked!
-                    ? Colors.green
-                    : Color.fromRGBO(216, 216, 216, 1),
+                  color: isLiked
+                      ? Colors.green.shade100
+                      : const Color.fromRGBO(236, 236, 236, 1),
                   borderRadius: BorderRadius.circular(6),
                   child: InkWell(
-                    hoverColor: Color.fromRGBO(0, 0, 0, 0.1),
-                    onTap: () {
-                      if (Provider.of<CookieRequest>(context, listen: false).loggedIn) {
-                        ScaffoldMessenger.of(context)
-                          ..hideCurrentSnackBar()
-                          ..showSnackBar(
-                            SnackBar(content: Text("Liked!"))
-                        );
-                        setState(() {
-                          widget._like(context);
-                        });
-                      } else {
-                        Navigator.push(
-                          context, 
-                          MaterialPageRoute(
-                            builder: (context) => LoginPage(),
-                          )
-                        );
-                      }
-                    },
-                    child: Container(
-                      padding: EdgeInsets.all(6),
-                      child: Text("👍 ${widget.review.likeCount}"),
+                    borderRadius: BorderRadius.circular(6),
+                    onTap: _isBusy ? null : () => _toggleReaction(isLike: true),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      child: Text('👍 ${_review.likeCount ?? 0}'),
                     ),
                   ),
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 8),
                 Material(
-                  color: widget.review.isDisliked!
-                    ? Colors.red
-                    : Color.fromRGBO(216, 216, 216, 1),
+                  color: isDisliked
+                      ? Colors.red.shade100
+                      : const Color.fromRGBO(236, 236, 236, 1),
                   borderRadius: BorderRadius.circular(6),
                   child: InkWell(
-                    hoverColor: Color.fromRGBO(0, 0, 0, 0.1),
-                    onTap: () {
-                      if (Provider.of<CookieRequest>(context, listen: false).loggedIn) {
-                        ScaffoldMessenger.of(context)
-                          ..hideCurrentSnackBar()
-                          ..showSnackBar(
-                            SnackBar(content: Text("Disliked!"))
-                        );
-                        setState(() {
-                          widget._dislike(context);
-                        });
-                      } else {
-                        Navigator.push(
-                          context, 
-                          MaterialPageRoute(
-                            builder: (context) => LoginPage(),
-                          )
-                        );
-                      }
-                    },
-                    child: Container(
-                      padding: EdgeInsets.all(6),
-                      child: Text("👎 ${widget.review.dislikeCount}"),
+                    borderRadius: BorderRadius.circular(6),
+                    onTap: _isBusy
+                        ? null
+                        : () => _toggleReaction(isLike: false),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      child: Text('👎 ${_review.dislikeCount ?? 0}'),
                     ),
                   ),
                 ),
@@ -120,14 +228,14 @@ class _ReviewBubbleState extends State<ReviewBubble> {
 class ReviewForm extends StatefulWidget {
   final String itemId;
   final Review? review;
-  final Function onSubmit;
+  final Future<void> Function() onSubmit;
 
-  const ReviewForm(
-    {required this.itemId,
-    this.review, 
-    required this.onSubmit, 
-    super.key}
-  );
+  const ReviewForm({
+    required this.itemId,
+    this.review,
+    required this.onSubmit,
+    super.key,
+  });
 
   @override
   State<StatefulWidget> createState() => _ReviewFormState();
@@ -141,175 +249,173 @@ class _ReviewFormState extends State<ReviewForm> {
   late String? _text = _review?.text;
   late int? _rating = _review?.rating;
   late final String _itemId = widget.itemId;
+  bool _isSubmitting = false;
+
+  Future<void> _submit() async {
+    if (_isSubmitting || !mounted || !_formKey.currentState!.validate()) {
+      return;
+    }
+
+    setState(() => _isSubmitting = true);
+    try {
+      if (_review == null) {
+        await ReviewApiClient.create(
+          itemId: _itemId,
+          review: Review(text: _text!.trim(), rating: _rating!),
+        );
+        if (!mounted) return;
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(const SnackBar(content: Text('You gave a review!')));
+      } else {
+        await ReviewApiClient.detail(
+          review: Review(
+            id: _review!.id,
+            text: _text!.trim(),
+            rating: _rating!,
+          ),
+          method: 'PATCH',
+        );
+        if (!mounted) return;
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text('Your review has been successfully edited!'),
+            ),
+          );
+      }
+
+      await widget.onSubmit();
+      if (mounted) {
+        Navigator.pop(context);
+      }
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text('${e.statusCode}: ${e.message}')),
+        );
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    void submit() async {
-      if (
-        //_apiClient.loggedIn &&
-        context.mounted &&
-        _formKey.currentState!.validate()
-      ) {
-        try {
-          if (_review == null) {
-            await ReviewApiClient.list(
-                itemId: _itemId,
-                method: "POST",
-                review: Review(
-                  text: _text!,
-                  rating: _rating!
-                )
-              );
-            if (!context.mounted) return;
-            ScaffoldMessenger.of(context)
-              ..hideCurrentSnackBar()
-              ..showSnackBar(
-                SnackBar(content: Text("You gave a review!"))
-            );
-          } else {
-            await ReviewApiClient.list(
-                itemId: _itemId,
-                method: "PATCH",
-                review: Review(
-                  text: _text!,
-                  rating: _rating!
-                )
-              );
-            if (!context.mounted) return;
-            ScaffoldMessenger.of(context)
-              ..hideCurrentSnackBar()
-              ..showSnackBar(
-                SnackBar(content: Text("Your review has been successfully edited!"))
-            );
-          }
-          widget.onSubmit();
-        } on ApiException catch (e) {
-          if (!context.mounted) return;
-          ScaffoldMessenger.of(context)
-            ..hideCurrentSnackBar()
-            ..showSnackBar(
-              SnackBar(content: Text('${e.statusCode}: ${e.message}'))
-            );
-        } finally {
-          Navigator.pop(context);
-          _formKey.currentState!.reset();
-        }
-      }
-    }
     return Form(
       key: _formKey,
       child: SingleChildScrollView(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            // === Rating ===
             Padding(
               padding: const EdgeInsets.all(8.0),
               child: Text(
-                _review == null ? "Add Review" : "Edit Review",
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  inherit: false,
-                  fontSize: 12
+                _review == null ? 'Add Review' : 'Edit Review',
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
                 ),
               ),
             ),
-            // === Rating ===
             Padding(
               padding: const EdgeInsets.all(8.0),
               child: DropdownButtonFormField<String>(
                 decoration: InputDecoration(
-                  labelText: "Rating",
+                  labelText: 'Rating',
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(5.0),
                   ),
                 ),
-                initialValue: _rating?.toString() ?? "Choose rating!",
-                items: <String>[if (_rating == null) "Choose rating!", "5", "4", "3", "2", "1"]
-                  .map((category) => DropdownMenuItem(
+                initialValue: _rating?.toString() ?? 'Choose rating!',
+                items: <String>[
+                  if (_rating == null) 'Choose rating!',
+                  '5',
+                  '4',
+                  '3',
+                  '2',
+                  '1',
+                ]
+                    .map(
+                      (category) => DropdownMenuItem(
                         value: category,
                         child: Text(category),
-                      ))
-                  .toList(),
+                      ),
+                    )
+                    .toList(),
                 onChanged: (String? newValue) {
                   setState(() {
-                    _rating = int.tryParse(newValue!);
+                    _rating = newValue == null ? null : int.tryParse(newValue);
                   });
                 },
                 validator: (String? value) {
-                  if (value == null && int.tryParse(value!) == null) {
-                    return "Rating must be chosen!";
+                  if (value == null || int.tryParse(value) == null) {
+                    return 'Rating must be chosen!';
                   }
                   return null;
                 },
               ),
             ),
-
-            // === Text ===
             Padding(
               padding: const EdgeInsets.all(8.0),
               child: TextFormField(
+                initialValue: _text ?? '',
                 maxLines: 5,
                 decoration: InputDecoration(
-                  hintText: "Insert your review here!",
-                  labelText: "Text",
+                  hintText: 'Insert your review here!',
+                  labelText: 'Text',
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(5.0),
                   ),
                 ),
-                onChanged: (String? value) {
+                onChanged: (String value) {
                   setState(() {
-                    _text = value!;
+                    _text = value;
                   });
                 },
                 validator: (String? value) {
                   if (value == null || value.trim().isEmpty) {
-                    return "Your review cannot be empty!";
+                    return 'Your review cannot be empty!';
                   }
                   return null;
                 },
               ),
             ),
-            
             Row(
-              mainAxisAlignment: .center,
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                // === Save Button ===
                 Padding(
                   padding: const EdgeInsets.all(8.0),
                   child: ElevatedButton(
-                    style: ButtonStyle(
-                      backgroundColor:
-                          WidgetStateProperty.all(Colors.green),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.green,
+                      foregroundColor: Colors.white,
                     ),
-                    onPressed: submit,
-                    child: const Text(
-                      "Save",
-                      style: TextStyle(color: Colors.white),
-                    ),
+                    onPressed: _isSubmitting ? null : _submit,
+                    child: const Text('Save'),
                   ),
                 ),
-
-                // === Cancel Button ===
                 Padding(
                   padding: const EdgeInsets.all(8.0),
                   child: ElevatedButton(
-                    style: ButtonStyle(
-                      backgroundColor:
-                          WidgetStateProperty.all(Colors.grey),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.grey,
+                      foregroundColor: Colors.white,
                     ),
-                    onPressed: () => Navigator.pop(context),
-                    child: const Text(
-                      "Cancel",
-                      style: TextStyle(color: Colors.white),
-                    ),
+                    onPressed: _isSubmitting
+                        ? null
+                        : () => Navigator.pop(context),
+                    child: const Text('Cancel'),
                   ),
                 ),
-              ]
+              ],
             ),
-          ]
-        )
-      )
+          ],
+        ),
+      ),
     );
   }
 }

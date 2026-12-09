@@ -8,6 +8,7 @@ import '../config/api_config.dart';
 import '../models/item_model.dart';
 import 'my_marketplace_page.dart';
 import '../../payments/presentation/widgets/payment_button.dart';
+import '../../reviews/display/page.dart';
 
 class ItemDetailPage extends StatefulWidget {
   final Item item;
@@ -300,6 +301,9 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
                 width: double.infinity,
                 child: PaymentButton(item: widget.item),
               ),
+            const SizedBox(height: 28),
+            const Divider(),
+            ReviewSection(widget.item.id),
           ],
         ),
       ),
