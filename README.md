@@ -1,5 +1,9 @@
 # 🌱 EcoLove-Mobile
 
+Link Video Promosi: https://drive.google.com/drive/folders/1nhBwJX4ot_65sgtIPPQmCl2xVUopkNaw?usp=sharing
+
+Link Releases: https://github.com/pbp-c-kelompok05/EcoLove-Mobile/releases
+
 > *"Love Me Again"* — *"From the people, by the people, for the people"*
 
 ---
