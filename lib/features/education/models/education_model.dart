@@ -59,7 +59,7 @@ final List<EducationArticle> sampleEducationArticles = [
         '2. Hindari mesin pengering bersuhu tinggi; jemur di tempat teduh dengan sirkulasi udara baik.\n'
         '3. Segera jahit kancing yang longgar atau robekan kecil sebelum melebar.\n\n'
         'Dengan perawatan sederhana, pakaian preloved pilihanmu bisa terus menemani aktivitas harian dengan konsep Love Me Again.',
-    imageAsset: 'assets/images/product_jacket.jpg',
+    imageAsset: 'assets/images/1.jpg',
     authorName: 'ecolove_admin',
     createdAt: DateTime(2026, 11, 20),
     updatedAt: DateTime(2026, 11, 20),
@@ -77,7 +77,7 @@ final List<EducationArticle> sampleEducationArticles = [
         '• Sampah Anorganik Terpilah: bersihkan dan keringkan botol plastik, kardus, serta kaleng sebelum disetor ke bank sampah.\n'
         '• Residu: minimalkan penggunaan kemasan sekali pakai sejak saat berbelanja.\n\n'
         'Mulai dari satu kebiasaan kecil setiap hari untuk perubahan lingkungan yang nyata.',
-    imageAsset: 'assets/images/event_planting.jpg',
+    imageAsset: 'assets/images/21.jpg',
     authorName: 'ecolove_admin',
     createdAt: DateTime(2026, 11, 18),
     updatedAt: DateTime(2026, 11, 18),
@@ -98,7 +98,7 @@ final List<EducationArticle> sampleEducationArticles = [
         '4. Apakah bahannya mudah diperbaiki jika rusak?\n'
         '5. Bagaimana dampaknya setelah tidak terpakai lagi?\n\n'
         'Pilihan kecil saat berbelanja membantu membangun ekonomi sirkular yang lebih sehat.',
-    imageAsset: 'assets/images/product_woven_bag.jpg',
+    imageAsset: 'assets/images/3.jpg',
     authorName: 'ecolove_admin',
     createdAt: DateTime(2026, 11, 15),
     updatedAt: DateTime(2026, 11, 15),
