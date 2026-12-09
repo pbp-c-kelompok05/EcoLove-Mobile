@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../config/api_config.dart';
 import '../models/item_model.dart';
 import 'my_marketplace_page.dart';
+import '../../payments/presentation/widgets/payment_button.dart';
 
 class ItemDetailPage extends StatefulWidget {
   final Item item;
@@ -212,36 +213,40 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
             const SizedBox(height: 24),
 
             // Tombol Utama Bawah (Owner vs Buyer)
-            SizedBox(
-              width: double.infinity,
-              height: 50,
-              child: ElevatedButton(
-                onPressed: () {
-                  if (isOwner) {
+            if (isOwner)
+              SizedBox(
+                width: double.infinity,
+                height: 50,
+                child: ElevatedButton(
+                  onPressed: () {
                     Navigator.push(
                       context,
-                      MaterialPageRoute(builder: (context) => const MyMarketplacePage()),
-                    );
-                  } else {
-                    // TODO (Rani - Payments): Sambungkan navigasi ke halaman checkout/payment di sini
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('Proceeding to Buy Now for "${widget.item.name}"...'),
+                      MaterialPageRoute(
+                        builder: (context) => const MyMarketplacePage(),
                       ),
                     );
-                  }
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: primaryGreen,
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: primaryGreen,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  child: const Text(
+                    'See More in My Marketplace',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
                 ),
-                child: Text(
-                  isOwner ? 'See More in My Marketplace' : 'Buy Now',
-                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-                ),
+              )
+            else
+              SizedBox(
+                width: double.infinity,
+                child: PaymentButton(item: widget.item),
               ),
-            ),
           ],
         ),
       ),
