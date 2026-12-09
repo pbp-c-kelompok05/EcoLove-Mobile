@@ -241,15 +241,7 @@ class _MarketplacePageState extends State<MarketplacePage> {
                     );
                   }
                   if (snapshot.hasError) {
-                    return Center(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 32),
-                        child: Text(
-                          'Gagal memuat data marketplace:\n${snapshot.error}',
-                          textAlign: TextAlign.center,
-                        ),
-                      ),
-                    );
+                    return _buildErrorCard();
                   }
 
                   final allItems = snapshot.data ?? [];
@@ -268,7 +260,10 @@ class _MarketplacePageState extends State<MarketplacePage> {
                             .toList();
 
                   if (filteredItems.isEmpty) {
-                    return _buildEmptyCard();
+                    return _buildEmptyCard(
+                      isSearchEmpty: _searchQuery.isNotEmpty,
+                      isLoggedIn: isLoggedIn,
+                    );
                   }
 
                   return ListView.separated(
@@ -288,7 +283,60 @@ class _MarketplacePageState extends State<MarketplacePage> {
     );
   }
 
-  Widget _buildEmptyCard() {
+  Widget _buildErrorCard() {
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: const Border(top: BorderSide(color: Colors.redAccent, width: 3)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.05),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+      child: Column(
+        children: [
+          const Icon(Icons.cloud_off_outlined, color: Colors.redAccent, size: 40),
+          const SizedBox(height: 12),
+          const Text(
+            'Unable to load marketplace items',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.bold,
+              color: darkText,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Please check your connection and try again.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
+          ),
+          const SizedBox(height: 18),
+          ElevatedButton.icon(
+            onPressed: _refreshItems,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: primaryGreen,
+              foregroundColor: Colors.white,
+            ),
+            icon: const Icon(Icons.refresh, size: 18),
+            label: const Text('Retry'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmptyCard({
+    required bool isSearchEmpty,
+    required bool isLoggedIn,
+  }) {
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
@@ -313,16 +361,16 @@ class _MarketplacePageState extends State<MarketplacePage> {
               color: primaryGreen.withValues(alpha: 0.12),
               shape: BoxShape.circle,
             ),
-            child: const Icon(
-              Icons.eco_outlined,
+            child: Icon(
+              isSearchEmpty ? Icons.search_off_rounded : Icons.eco_outlined,
               color: primaryGreen,
               size: 28,
             ),
           ),
           const SizedBox(height: 16),
-          const Text(
-            'No items yet',
-            style: TextStyle(
+          Text(
+            isSearchEmpty ? 'No matching items' : 'No items yet',
+            style: const TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.bold,
               color: darkText,
@@ -330,7 +378,9 @@ class _MarketplacePageState extends State<MarketplacePage> {
           ),
           const SizedBox(height: 8),
           Text(
-            'Nothing is listed right now. Be the first to give an item a second life.',
+            isSearchEmpty
+                ? 'No listings match your search. Try another keyword.'
+                : 'Nothing is listed right now. Be the first to give an item a second life.',
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 13,
@@ -339,21 +389,54 @@ class _MarketplacePageState extends State<MarketplacePage> {
             ),
           ),
           const SizedBox(height: 20),
-          ElevatedButton(
-            onPressed: _goToSellItem,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: primaryGreen,
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 13),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
+          if (isSearchEmpty)
+            OutlinedButton(
+              onPressed: () {
+                _searchController.clear();
+                setState(() => _searchQuery = '');
+              },
+              style: OutlinedButton.styleFrom(
+                foregroundColor: primaryGreen,
+                side: const BorderSide(color: primaryGreen),
+                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 13),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+              child: const Text(
+                'CLEAR SEARCH',
+                style: TextStyle(fontWeight: FontWeight.bold, letterSpacing: 0.8),
+              ),
+            )
+          else
+            ElevatedButton(
+              onPressed: isLoggedIn
+                  ? _goToSellItem
+                  : () async {
+                      await Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) => const LoginPage(),
+                        ),
+                      );
+                      if (mounted) _refreshItems();
+                    },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: primaryGreen,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 13),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+              child: Text(
+                isLoggedIn ? 'SELL AN ITEM' : 'LOGIN TO SELL',
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 0.8,
+                ),
               ),
             ),
-            child: const Text(
-              'SELL AN ITEM',
-              style: TextStyle(fontWeight: FontWeight.bold, letterSpacing: 0.8),
-            ),
-          ),
         ],
       ),
     );
