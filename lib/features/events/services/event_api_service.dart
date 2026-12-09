@@ -40,7 +40,13 @@ class EventApiException implements Exception {
 }
 
 class EventApiService {
-  static const String baseUrl = 'https://qanita-syafika-ecolove.pws.cs.ui.ac.id';
+  static const String _rawBaseUrl = String.fromEnvironment(
+    'API_URL',
+    defaultValue: 'https://qanita-syafika-ecolove.pws.cs.ui.ac.id',
+  );
+
+  static String get baseUrl =>
+      _rawBaseUrl.trim().replaceAll(RegExp(r'/+$'), '');
 
   static String? resolveMediaUrl(String? raw) {
     if (raw == null || raw.trim().isEmpty) return null;

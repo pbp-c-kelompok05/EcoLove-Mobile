@@ -54,7 +54,9 @@ class _EventsPageState extends State<EventsPage> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _loadEvents());
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _loadEvents(refreshAuth: true),
+    );
   }
 
   @override
@@ -68,7 +70,7 @@ class _EventsPageState extends State<EventsPage> {
       _selectedCategory != 'all' ||
       _selectedStatus != 'all';
 
-  Future<void> _loadEvents() async {
+  Future<void> _loadEvents({bool refreshAuth = false}) async {
     final request = context.read<CookieRequest>();
     setState(() {
       _isLoading = true;
@@ -76,21 +78,31 @@ class _EventsPageState extends State<EventsPage> {
     });
 
     try {
-      final results = await Future.wait<Object>([
-        EventApiService.fetchAuthStatus(request),
-        EventApiService.fetchEvents(
-          request,
-          query: _appliedQuery,
-          category: _selectedCategory,
-          status: _selectedStatus,
-        ),
-      ]);
-      if (!mounted) return;
-      setState(() {
-        _authStatus = results[0] as EventAuthStatus;
-        _events = results[1] as List<EventItem>;
-        _isLoading = false;
-      });
+      final eventsFuture = EventApiService.fetchEvents(
+        request,
+        query: _appliedQuery,
+        category: _selectedCategory,
+        status: _selectedStatus,
+      );
+      if (refreshAuth) {
+        final results = await Future.wait<Object>([
+          EventApiService.fetchAuthStatus(request),
+          eventsFuture,
+        ]);
+        if (!mounted) return;
+        setState(() {
+          _authStatus = results[0] as EventAuthStatus;
+          _events = results[1] as List<EventItem>;
+          _isLoading = false;
+        });
+      } else {
+        final fetched = await eventsFuture;
+        if (!mounted) return;
+        setState(() {
+          _events = fetched;
+          _isLoading = false;
+        });
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -154,7 +166,7 @@ class _EventsPageState extends State<EventsPage> {
         bottom: false,
         child: RefreshIndicator(
           color: _green,
-          onRefresh: _loadEvents,
+          onRefresh: () => _loadEvents(refreshAuth: true),
           child: SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
             child: Column(
@@ -251,6 +263,7 @@ class _EventsPageState extends State<EventsPage> {
                                 horizontal: 18,
                                 vertical: 12,
                               ),
+                              minimumSize: const Size(0, 44),
                             ),
                             child: const Text(
                               'Cari',
@@ -546,7 +559,7 @@ class _EventsPageState extends State<EventsPage> {
                   MaterialPageRoute<void>(builder: (_) => const LoginPage()),
                 );
                 if (mounted) {
-                  _loadEvents();
+                  _loadEvents(refreshAuth: true);
                 }
               },
               child: Container(
