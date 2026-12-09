@@ -1,7 +1,9 @@
 import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../data/auth_service.dart';
 import 'profile_page.dart';
 import 'signup_page.dart';
@@ -9,6 +11,9 @@ import '../../items/screens/marketplace_page.dart';
 import '../../education/presentation/pages/education_page.dart';
 import '../../events/presentation/pages/events_page.dart';
 import '../../home/presentation/landing_page.dart';
+
+import 'package:pbp_django_auth/pbp_django_auth.dart';
+import 'package:provider/provider.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key, this.showRedirectHint = false});
@@ -51,13 +56,8 @@ class _LoginPageState extends State<LoginPage> {
     try {
       final response = await http.post(
         Uri.parse('${AuthService.baseUrl}/login/'),
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: jsonEncode({
-          'username': username,
-          'password': password,
-        }),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'username': username, 'password': password}),
       );
 
       final data = jsonDecode(response.body);
@@ -67,13 +67,15 @@ class _LoginPageState extends State<LoginPage> {
         final userMap = data['user'] as Map<String, dynamic>?;
 
         await prefs.setString('auth_token', data['token'] ?? '');
-        await prefs.setString(
-          'username',
-          userMap?['username'] ?? username,
-        );
-        await prefs.setString(
-          'email',
-          userMap?['email'] ?? '',
+        await prefs.setString('username', userMap?['username'] ?? username);
+        await prefs.setString('email', userMap?['email'] ?? '');
+
+        if (!mounted) return;
+
+        final request = context.read<CookieRequest>();
+        await request.login(
+          '${AuthService.baseUrl}/login/',
+          {'username': username, 'password': password},
         );
 
         if (!mounted) return;
@@ -97,9 +99,7 @@ class _LoginPageState extends State<LoginPage> {
 
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(
-              data['message'] ?? 'Login failed.',
-            ),
+            content: Text(data['message'] ?? 'Login failed.'),
             backgroundColor: const Color(0xFFC62828),
           ),
         );
@@ -129,13 +129,10 @@ class _LoginPageState extends State<LoginPage> {
 
   void _replaceWithPage(Widget page) {
     if (Navigator.canPop(context)) {
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute<void>(builder: (_) => page),
-      );
+      Navigator.of(context)
+          .pushReplacement(MaterialPageRoute<void>(builder: (_) => page));
     } else {
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(builder: (_) => page),
-      );
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
     }
   }
 
@@ -340,9 +337,7 @@ class _LoginPageState extends State<LoginPage> {
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(color: cardBorder),
                 ),
-                child: CustomPaint(
-                  painter: PlantPainter(),
-                ),
+                child: CustomPaint(painter: PlantPainter()),
               ),
             ),
             const SizedBox(height: 16),
@@ -360,11 +355,7 @@ class _LoginPageState extends State<LoginPage> {
             const Text(
               'One account to discover items and sell preloved goods.',
               textAlign: TextAlign.center,
-              style: TextStyle(
-                color: muted,
-                fontSize: 13.5,
-                height: 1.45,
-              ),
+              style: TextStyle(color: muted, fontSize: 13.5, height: 1.45),
             ),
             const SizedBox(height: 24),
             _fieldLabel('Username'),
@@ -447,10 +438,7 @@ class _LoginPageState extends State<LoginPage> {
               children: [
                 const Text(
                   "Don't have an account? ",
-                  style: TextStyle(
-                    color: muted,
-                    fontSize: 13.5,
-                  ),
+                  style: TextStyle(color: muted, fontSize: 13.5),
                 ),
                 GestureDetector(
                   onTap: _openSignup,
@@ -470,11 +458,7 @@ class _LoginPageState extends State<LoginPage> {
               const Text(
                 'You will return to your destination page after logging in.',
                 textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: muted,
-                  fontSize: 12,
-                  height: 1.4,
-                ),
+                style: TextStyle(color: muted, fontSize: 12, height: 1.4),
               ),
             ],
           ],
@@ -497,34 +481,21 @@ class _LoginPageState extends State<LoginPage> {
   InputDecoration _inputDecoration(String hint) {
     return InputDecoration(
       hintText: hint,
-      hintStyle: const TextStyle(
-        color: muted,
-        fontSize: 13.5,
-      ),
+      hintStyle: const TextStyle(color: muted, fontSize: 13.5),
       filled: true,
       fillColor: Colors.white,
-      contentPadding: const EdgeInsets.symmetric(
-        horizontal: 14,
-        vertical: 14,
-      ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(
-          color: Color(0xFFC2D6BE),
-        ),
+        borderSide: const BorderSide(color: Color(0xFFC2D6BE)),
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(
-          color: Color(0xFFC2D6BE),
-        ),
+        borderSide: const BorderSide(color: Color(0xFFC2D6BE)),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(
-          color: green,
-          width: 1.5,
-        ),
+        borderSide: const BorderSide(color: green, width: 1.5),
       ),
     );
   }
@@ -546,10 +517,7 @@ class _LoginPageState extends State<LoginPage> {
 class PlantPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
-    final scale = (size.width / 180).clamp(
-      0.05,
-      size.height / 260,
-    );
+    final scale = (size.width / 180).clamp(0.05, size.height / 260);
 
     canvas.save();
 

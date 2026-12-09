@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../config/api_config.dart';
 import '../models/item_model.dart';
+import '../../auth/pages/login_page.dart';
 import 'item_form_page.dart';
 import 'my_marketplace_page.dart';
 import 'item_detail_page.dart';
@@ -58,6 +59,24 @@ class _MarketplacePageState extends State<MarketplacePage> {
   }
 
   Future<void> _goToSellItem() async {
+    final request = context.read<CookieRequest>();
+    if (!request.loggedIn) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please login first to sell an item.'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      await Navigator.push(
+        context,
+        MaterialPageRoute(builder: (context) => const LoginPage()),
+      );
+      if (mounted) {
+        _refreshItems();
+      }
+      return;
+    }
+
     final created = await Navigator.push<bool>(
       context,
       MaterialPageRoute(builder: (context) => const ItemFormPage()),
@@ -231,7 +250,7 @@ class _MarketplacePageState extends State<MarketplacePage> {
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
                     itemCount: filteredItems.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 16),
+                    separatorBuilder: (_, _) => const SizedBox(height: 16),
                     itemBuilder: (context, index) =>
                         _buildProductCard(filteredItems[index]),
                   );
@@ -404,7 +423,7 @@ class _MarketplacePageState extends State<MarketplacePage> {
                       height: 190,
                       width: double.infinity,
                       fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => _imagePlaceholder(),
+                      errorBuilder: (_, _, _) => _imagePlaceholder(),
                     )
                   : _imagePlaceholder(),
             ),

@@ -3,6 +3,7 @@ import 'package:pbp_django_auth/pbp_django_auth.dart';
 import 'package:provider/provider.dart';
 import '../config/api_config.dart';
 import '../models/item_model.dart';
+import '../../auth/pages/login_page.dart';
 import 'item_form_page.dart';
 
 class MyMarketplacePage extends StatefulWidget {
@@ -55,9 +56,17 @@ class _MyMarketplacePageState extends State<MyMarketplacePage> {
     if (!request.loggedIn) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Silakan login terlebih dahulu untuk menjual atau mengedit barang.'),
+          content: Text('Please login first to sell or edit an item.'),
+          backgroundColor: Colors.redAccent,
         ),
       );
+      await Navigator.push(
+        context,
+        MaterialPageRoute(builder: (context) => const LoginPage()),
+      );
+      if (mounted) {
+        _refresh();
+      }
       return;
     }
 
@@ -65,7 +74,7 @@ class _MyMarketplacePageState extends State<MyMarketplacePage> {
       context,
       MaterialPageRoute(builder: (context) => ItemFormPage(initialItem: item)),
     );
-    if (saved == true) {
+    if (saved == true && mounted) {
       _refresh();
     }
   }
@@ -190,7 +199,7 @@ class _MyMarketplacePageState extends State<MyMarketplacePage> {
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
                     itemCount: myItems.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 16),
+                    separatorBuilder: (_, _) => const SizedBox(height: 16),
                     itemBuilder: (context, index) => _buildMyItemCard(myItems[index]),
                   );
                 },
@@ -270,7 +279,7 @@ class _MyMarketplacePageState extends State<MyMarketplacePage> {
               height: 170,
               width: double.infinity,
               fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => _imagePlaceholder(),
+              errorBuilder: (_, _, _) => _imagePlaceholder(),
             )
           else
             _imagePlaceholder(),
