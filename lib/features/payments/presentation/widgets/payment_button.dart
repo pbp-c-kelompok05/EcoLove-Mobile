@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../auth/data/auth_service.dart';
+import '../../../auth/pages/login_page.dart';
 import '../../../items/models/item_model.dart';
 import '../../services/payment_service.dart';
 import '../pages/payment_status_page.dart';
@@ -20,6 +22,7 @@ class _PaymentButtonState extends State<PaymentButton> {
   static const Color primaryGreen = Color(0xFF287D35);
 
   bool _isLoading = true;
+  bool _isLoggedIn = false;
   bool _hasPendingOrder = false;
   bool _isSold = false;
   bool _isOwner = false;
@@ -39,6 +42,20 @@ class _PaymentButtonState extends State<PaymentButton> {
       _isLoading = true;
       _error = null;
     });
+
+    final loggedIn = await AuthService.isLoggedIn();
+    if (!mounted) return;
+
+    if (!loggedIn) {
+      setState(() {
+        _isLoggedIn = false;
+        _error = null;
+        _isLoading = false;
+      });
+      return;
+    }
+
+    _isLoggedIn = true;
 
     try {
       final data = await _paymentService.getPendingOrder(widget.item.id);
@@ -158,6 +175,25 @@ class _PaymentButtonState extends State<PaymentButton> {
     if (_isLoading) {
       return const Center(
         child: CircularProgressIndicator(color: primaryGreen),
+      );
+    }
+
+    if (!_isLoggedIn) {
+      return ElevatedButton(
+        onPressed: () async {
+          await Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const LoginPage()),
+          );
+          if (mounted) {
+            await _checkPendingOrder();
+          }
+        },
+        style: ElevatedButton.styleFrom(
+          backgroundColor: primaryGreen,
+          foregroundColor: Colors.white,
+        ),
+        child: const Text('Login to Buy'),
       );
     }
 
