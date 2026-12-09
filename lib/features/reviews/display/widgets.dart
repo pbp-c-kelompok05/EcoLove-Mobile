@@ -2,7 +2,6 @@ import 'package:ecolove/features/auth/pages/login_page.dart';
 import 'package:ecolove/features/reviews/utils/api_client.dart';
 import 'package:flutter/material.dart';
 import 'package:ecolove/features/reviews/utils/models.dart';
-import 'package:http/http.dart';
 import 'package:pbp_django_auth/pbp_django_auth.dart';
 import 'package:provider/provider.dart';
 
@@ -16,12 +15,12 @@ class ReviewBubble extends StatefulWidget {
   State<ReviewBubble> createState() => _ReviewBubbleState();
 
   Future<void> _like(BuildContext context) async {
-    review = await Provider.of<ReviewApiClient>(context, listen: false)
+    review = await ReviewApiClient
       .like(review);
   }
 
   Future<void> _dislike(BuildContext context) async {
-    review = await Provider.of<ReviewApiClient>(context, listen: false)
+    review = await ReviewApiClient
       .dislike(review);
   }
 }
@@ -119,13 +118,13 @@ class _ReviewBubbleState extends State<ReviewBubble> {
 }
 
 class ReviewForm extends StatefulWidget {
-  final BuildContext parentContext;
+  final String itemId;
   final Review? review;
   final Function onSubmit;
 
   const ReviewForm(
-    this.parentContext,
-    {this.review, 
+    {required this.itemId,
+    this.review, 
     required this.onSubmit, 
     super.key}
   );
@@ -141,8 +140,7 @@ class _ReviewFormState extends State<ReviewForm> {
 
   late String? _text = _review?.text;
   late int? _rating = _review?.rating;
-  late final ReviewApiClient _apiClient = widget.parentContext.watch<ReviewApiClient>();
-  late final String _itemId = widget.parentContext.watch<String>();
+  late final String _itemId = widget.itemId;
 
   @override
   Widget build(BuildContext context) {
@@ -154,7 +152,7 @@ class _ReviewFormState extends State<ReviewForm> {
       ) {
         try {
           if (_review == null) {
-            await _apiClient.list(
+            await ReviewApiClient.list(
                 itemId: _itemId,
                 method: "POST",
                 review: Review(
@@ -169,7 +167,7 @@ class _ReviewFormState extends State<ReviewForm> {
                 SnackBar(content: Text("You gave a review!"))
             );
           } else {
-            await _apiClient.list(
+            await ReviewApiClient.list(
                 itemId: _itemId,
                 method: "PATCH",
                 review: Review(
@@ -185,12 +183,12 @@ class _ReviewFormState extends State<ReviewForm> {
             );
           }
           widget.onSubmit();
-        } on ClientException catch (e) {
+        } on ApiException catch (e) {
           if (!context.mounted) return;
           ScaffoldMessenger.of(context)
             ..hideCurrentSnackBar()
             ..showSnackBar(
-              SnackBar(content: Text(e.toString()))
+              SnackBar(content: Text('${e.statusCode}: ${e.message}'))
             );
         } finally {
           Navigator.pop(context);
@@ -235,7 +233,7 @@ class _ReviewFormState extends State<ReviewForm> {
                   .toList(),
                 onChanged: (String? newValue) {
                   setState(() {
-                    _rating = int.parse(newValue!);
+                    _rating = int.tryParse(newValue!);
                   });
                 },
                 validator: (String? value) {
