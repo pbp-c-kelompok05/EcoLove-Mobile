@@ -34,8 +34,11 @@ class _ReviewSectionState extends State<ReviewSection> {
   
   @override
   Widget build(BuildContext context) {
-    return Provider<ReviewApiClient>(
-      create: (context) => _apiClient,
+    return MultiProvider(
+      providers: [
+        Provider<ReviewApiClient>(create: (context) => _apiClient),
+        Provider<String>(create: (context) => widget.itemId),
+      ],
       builder: (context, child) => FutureBuilder<List<Review>>(
         future: _future,
         builder: (context, snapshot) {
@@ -72,7 +75,33 @@ class _ReviewSectionState extends State<ReviewSection> {
             padding: const EdgeInsets.all(20),
             child: Column(
               children: snapshot.data != null && snapshot.data!.isNotEmpty
-                ? snapshot.data!.map((review) => ReviewBubble(review)).toList()
+                ? <Widget>[
+                    Align(
+                      alignment: Alignment.bottomCenter,
+                      child: Padding(
+                        padding: const EdgeInsets.all(8.0),
+                        child: ElevatedButton(
+                          style: ButtonStyle(
+                            backgroundColor:
+                                WidgetStateProperty.all(Colors.green),
+                          ),
+                          onPressed: () => showDialog(
+                            context: context,
+                            builder: (context) => Dialog(
+                              child: ReviewForm(
+                                context,
+                                onSubmit: () => _reload(),
+                              ),
+                            )
+                          ),
+                          child: const Text(
+                            "Add Review",
+                            style: TextStyle(color: Colors.white),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ] + snapshot.data!.map((review) => ReviewBubble(review)).toList()
                 : [Center(
                     child: Padding(
                       padding: const .all(16),
