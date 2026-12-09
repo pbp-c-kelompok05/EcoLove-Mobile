@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data/auth_service.dart';
@@ -30,6 +31,7 @@ class _ProfilePageState extends State<ProfilePage> {
   String _email = '';
   List<dynamic> _addresses = [];
   bool _isLoading = true;
+  int? _updatingPrimaryId;
 
   @override
   void initState() {
@@ -88,7 +90,12 @@ class _ProfilePageState extends State<ProfilePage> {
       );
 
       if (addrRes.statusCode == 200) {
-        final List<dynamic> addrList = jsonDecode(addrRes.body);
+        final decoded = jsonDecode(addrRes.body);
+        final List<dynamic> addrList = decoded is List
+            ? decoded
+            : (decoded is Map && decoded['addresses'] is List
+                ? decoded['addresses'] as List<dynamic>
+                : []);
         if (mounted) {
           setState(() => _addresses = addrList);
         }
@@ -97,7 +104,7 @@ class _ProfilePageState extends State<ProfilePage> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Tidak dapat memuat data profil: $e'),
+          content: Text('Unable to load profile data: $e'),
           backgroundColor: const Color(0xFFC62828),
         ),
       );
@@ -161,7 +168,7 @@ class _ProfilePageState extends State<ProfilePage> {
                       controller: usernameController,
                       decoration: _inputDecoration('Enter username'),
                       validator: (v) => (v == null || v.trim().isEmpty)
-                          ? 'Username wajib diisi'
+                          ? 'Username is required'
                           : null,
                     ),
                     const SizedBox(height: 16),
@@ -173,10 +180,10 @@ class _ProfilePageState extends State<ProfilePage> {
                       decoration: _inputDecoration('Enter email'),
                       validator: (v) {
                         if (v == null || v.trim().isEmpty) {
-                          return 'Email wajib diisi';
+                          return 'Email is required';
                         }
                         if (!v.contains('@')) {
-                          return 'Format email tidak valid';
+                          return 'Invalid email format';
                         }
                         return null;
                       },
@@ -209,6 +216,10 @@ class _ProfilePageState extends State<ProfilePage> {
                                     }
                                     setModalState(() => isSaving = true);
 
+                                    final navigator = Navigator.of(ctx);
+                                    final messenger =
+                                        ScaffoldMessenger.of(context);
+
                                     try {
                                       final headers = await _getHeaders();
                                       final response = await http.patch(
@@ -227,37 +238,38 @@ class _ProfilePageState extends State<ProfilePage> {
                                       if (!mounted) return;
 
                                       if (response.statusCode == 200) {
-                                        Navigator.pop(ctx);
-                                        ScaffoldMessenger.of(context)
-                                            .showSnackBar(
+                                        navigator.pop();
+                                        messenger.showSnackBar(
                                           SnackBar(
                                             content: Text(
                                               data['message'] ??
-                                                  'Profil berhasil diperbarui!',
+                                                  'Profile updated successfully!',
                                             ),
                                             backgroundColor: green,
                                           ),
                                         );
                                         _loadProfileAndAddresses();
                                       } else {
-                                        setModalState(() => isSaving = false);
-                                        ScaffoldMessenger.of(context)
-                                            .showSnackBar(
+                                        if (ctx.mounted) {
+                                          setModalState(() => isSaving = false);
+                                        }
+                                        messenger.showSnackBar(
                                           const SnackBar(
                                             content: Text(
-                                              'Gagal memperbarui profil.',
+                                              'Failed to update profile.',
                                             ),
                                             backgroundColor: Color(0xFFC62828),
                                           ),
                                         );
                                       }
                                     } catch (e) {
-                                      setModalState(() => isSaving = false);
+                                      if (ctx.mounted) {
+                                        setModalState(() => isSaving = false);
+                                      }
                                       if (!mounted) return;
-                                      ScaffoldMessenger.of(context)
-                                          .showSnackBar(
+                                      messenger.showSnackBar(
                                         SnackBar(
-                                          content: Text('Error koneksi: $e'),
+                                          content: Text('Connection error: $e'),
                                           backgroundColor:
                                               const Color(0xFFC62828),
                                         ),
@@ -271,7 +283,16 @@ class _ProfilePageState extends State<ProfilePage> {
                                 borderRadius: BorderRadius.circular(12),
                               ),
                             ),
-                            child: const Text('Save Changes'),
+                            child: isSaving
+                                ? const SizedBox(
+                                    height: 18,
+                                    width: 18,
+                                    child: CircularProgressIndicator(
+                                      color: Colors.white,
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Text('Save Changes'),
                           ),
                         ),
                       ],
@@ -283,7 +304,10 @@ class _ProfilePageState extends State<ProfilePage> {
           },
         );
       },
-    );
+    ).whenComplete(() {
+      usernameController.dispose();
+      emailController.dispose();
+    });
   }
 
   void _showAddAddressModal() {
@@ -294,15 +318,6 @@ class _ProfilePageState extends State<ProfilePage> {
     final fullAddressController = TextEditingController();
     bool isPrimary = false;
     bool isSaving = false;
-
-    phoneController.addListener(() {
-      if (!phoneController.text.startsWith('+62')) {
-        phoneController.text = '+62';
-        phoneController.selection = TextSelection.fromPosition(
-          TextPosition(offset: phoneController.text.length),
-        );
-      }
-    });
 
     showModalBottomSheet(
       context: context,
@@ -344,7 +359,7 @@ class _ProfilePageState extends State<ProfilePage> {
                         textInputAction: TextInputAction.next,
                         decoration: _inputDecoration('Insert your name'),
                         validator: (v) => (v == null || v.trim().isEmpty)
-                            ? 'Nama penerima wajib diisi'
+                            ? 'Recipient name is required'
                             : null,
                       ),
                       const SizedBox(height: 14),
@@ -352,12 +367,27 @@ class _ProfilePageState extends State<ProfilePage> {
                       const SizedBox(height: 8),
                       TextFormField(
                         controller: phoneController,
-                        keyboardType: TextInputType.phone,
+                        keyboardType: TextInputType.number,
                         textInputAction: TextInputAction.next,
+                        inputFormatters: [
+                          TextInputFormatter.withFunction((oldValue, newValue) {
+                            final text = newValue.text;
+                            if (!text.startsWith('+62')) {
+                              return oldValue;
+                            }
+                            final digitsAfterPrefix = text.substring(3);
+                            if (!RegExp(r'^[0-9]*$')
+                                .hasMatch(digitsAfterPrefix)) {
+                              return oldValue;
+                            }
+                            return newValue;
+                          }),
+                        ],
                         decoration: _inputDecoration('+628123456789'),
                         validator: (v) {
-                          if (v == null || v.trim().length < 10) {
-                            return 'Nomor telepon minimal 10 karakter diawali +62';
+                          if (v == null ||
+                              !RegExp(r'^\+62[0-9]{7,}$').hasMatch(v.trim())) {
+                            return 'Phone number must be at least 10 characters starting with +62';
                           }
                           return null;
                         },
@@ -372,7 +402,7 @@ class _ProfilePageState extends State<ProfilePage> {
                           'e.g. South Jakarta, DKI Jakarta, 12640',
                         ),
                         validator: (v) => (v == null || v.trim().isEmpty)
-                            ? 'Kota/Provinsi wajib diisi'
+                            ? 'City/Province is required'
                             : null,
                       ),
                       const SizedBox(height: 14),
@@ -385,7 +415,7 @@ class _ProfilePageState extends State<ProfilePage> {
                           'Street Name, Building, House No., Landmark',
                         ),
                         validator: (v) => (v == null || v.trim().isEmpty)
-                            ? 'Alamat lengkap wajib diisi'
+                            ? 'Full address is required'
                             : null,
                       ),
                       const SizedBox(height: 8),
@@ -430,6 +460,10 @@ class _ProfilePageState extends State<ProfilePage> {
                                       }
                                       setModalState(() => isSaving = true);
 
+                                      final navigator = Navigator.of(ctx);
+                                      final messenger =
+                                          ScaffoldMessenger.of(context);
+
                                       try {
                                         final headers = await _getHeaders();
                                         final response = await http.post(
@@ -455,22 +489,24 @@ class _ProfilePageState extends State<ProfilePage> {
                                         if (!mounted) return;
 
                                         if (response.statusCode == 201) {
-                                          Navigator.pop(ctx);
-                                          ScaffoldMessenger.of(context)
-                                              .showSnackBar(
+                                          navigator.pop();
+                                          messenger.showSnackBar(
                                             SnackBar(
                                               content: Text(
                                                 data['message'] ??
-                                                    'Alamat berhasil ditambahkan!',
+                                                    'Address added successfully!',
                                               ),
                                               backgroundColor: green,
                                             ),
                                           );
                                           _loadProfileAndAddresses();
                                         } else {
-                                          setModalState(() => isSaving = false);
+                                          if (ctx.mounted) {
+                                            setModalState(
+                                                () => isSaving = false);
+                                          }
                                           String errMsg =
-                                              'Gagal menyimpan alamat.';
+                                              'Failed to save address.';
                                           if (data is Map) {
                                             for (final val in data.values) {
                                               if (val is List &&
@@ -480,8 +516,7 @@ class _ProfilePageState extends State<ProfilePage> {
                                               }
                                             }
                                           }
-                                          ScaffoldMessenger.of(context)
-                                              .showSnackBar(
+                                          messenger.showSnackBar(
                                             SnackBar(
                                               content: Text(errMsg),
                                               backgroundColor:
@@ -490,12 +525,14 @@ class _ProfilePageState extends State<ProfilePage> {
                                           );
                                         }
                                       } catch (e) {
-                                        setModalState(() => isSaving = false);
+                                        if (ctx.mounted) {
+                                          setModalState(() => isSaving = false);
+                                        }
                                         if (!mounted) return;
-                                        ScaffoldMessenger.of(context)
-                                            .showSnackBar(
+                                        messenger.showSnackBar(
                                           SnackBar(
-                                            content: Text('Error koneksi: $e'),
+                                            content:
+                                                Text('Connection error: $e'),
                                             backgroundColor:
                                                 const Color(0xFFC62828),
                                           ),
@@ -532,7 +569,73 @@ class _ProfilePageState extends State<ProfilePage> {
           },
         );
       },
-    );
+    ).whenComplete(() {
+      recipientController.dispose();
+      phoneController.dispose();
+      cityController.dispose();
+      fullAddressController.dispose();
+    });
+  }
+
+  String _extractError(http.Response response, String fallback) {
+    try {
+      final data = jsonDecode(response.body);
+      if (data is Map) {
+        for (final val in data.values) {
+          if (val is List && val.isNotEmpty) return val[0].toString();
+          if (val is String && val.isNotEmpty) return val;
+        }
+      }
+    } catch (_) {}
+    return '$fallback (${response.statusCode})';
+  }
+
+  Future<void> _setPrimaryAddress(Map<String, dynamic> addr) async {
+    final int addressId = int.parse(addr['id'].toString());
+    setState(() => _updatingPrimaryId = addressId);
+
+    try {
+      final headers = await _getHeaders();
+      headers['Content-Type'] = 'application/json';
+
+      final response = await http.post(
+        Uri.parse('${AuthService.baseUrl}/addresses/$addressId/set-primary/'),
+        headers: headers,
+      );
+
+      if (!mounted) return;
+
+      if (response.statusCode == 200 || response.statusCode == 204) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Primary address updated successfully!'),
+            backgroundColor: green,
+          ),
+        );
+        await _loadProfileAndAddresses();
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              _extractError(response, 'Failed to set primary address.'),
+            ),
+            backgroundColor: const Color(0xFFC62828),
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Unable to connect to the server: $e'),
+          backgroundColor: const Color(0xFFC62828),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _updatingPrimaryId = null);
+      }
+    }
   }
 
   Future<void> _deleteAddress(int addressId) async {
@@ -566,20 +669,20 @@ class _ProfilePageState extends State<ProfilePage> {
         headers: headers,
       );
 
+      if (!mounted) return;
+
       if (response.statusCode == 204 || response.statusCode == 200) {
-        if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Alamat berhasil dihapus!'),
+            content: Text('Address deleted successfully!'),
             backgroundColor: green,
           ),
         );
         _loadProfileAndAddresses();
       } else {
-        if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Gagal menghapus alamat.'),
+            content: Text('Failed to delete address.'),
             backgroundColor: Color(0xFFC62828),
           ),
         );
@@ -588,7 +691,7 @@ class _ProfilePageState extends State<ProfilePage> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Tidak dapat terhubung ke server: $e'),
+          content: Text('Unable to connect to the server: $e'),
           backgroundColor: const Color(0xFFC62828),
         ),
       );
@@ -601,7 +704,7 @@ class _ProfilePageState extends State<ProfilePage> {
 
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('Berhasil logout.'),
+        content: Text('Logged out successfully.'),
         backgroundColor: green,
       ),
     );
@@ -615,26 +718,26 @@ class _ProfilePageState extends State<ProfilePage> {
 
   void _goHome() {
     Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute<void>(builder: (_) => const LandingPage()),
+      MaterialPageRoute(builder: (_) => const LandingPage()),
       (route) => false,
     );
   }
 
   void _openMarketplace() {
     Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const MarketplacePage()),
+      MaterialPageRoute(builder: (_) => const MarketplacePage()),
     );
   }
 
   void _openEvents() {
     Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const EventsPage()),
+      MaterialPageRoute(builder: (_) => const EventsPage()),
     );
   }
 
   void _openEducation() {
     Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const EducationPage()),
+      MaterialPageRoute(builder: (_) => const EducationPage()),
     );
   }
 
@@ -648,68 +751,92 @@ class _ProfilePageState extends State<ProfilePage> {
         bottom: false,
         child: _isLoading
             ? const Center(child: CircularProgressIndicator(color: green))
-            : RefreshIndicator(
-                onRefresh: _loadProfileAndAddresses,
-                color: green,
-                child: SingleChildScrollView(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _buildHeader(),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 28, 20, 36),
+            : LayoutBuilder(
+                builder: (context, constraints) {
+                  return RefreshIndicator(
+                    onRefresh: _loadProfileAndAddresses,
+                    color: green,
+                    child: SingleChildScrollView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          minHeight: constraints.maxHeight,
+                        ),
                         child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: widget.showAddresses
-                              ? [
-                                  _buildAddressHeader(),
-                                  const SizedBox(height: 14),
-                                  _buildAddressList(),
-                                  const SizedBox(height: 24),
-                                  _buildBackToProfileButton(),
-                                ]
-                              : [
-                                  _buildUserCard(initial),
-                                  const SizedBox(height: 28),
-                                  const Text(
-                                    'Account Menu',
-                                    style: TextStyle(
-                                      color: ink,
-                                      fontSize: 21,
-                                      fontWeight: FontWeight.w800,
-                                    ),
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                _buildHeader(),
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    20,
+                                    28,
+                                    20,
+                                    36,
                                   ),
-                                  const SizedBox(height: 14),
-                                  _buildProfileMenuCard(
-                                    icon: Icons.location_on_outlined,
-                                    title: 'My Address',
-                                    subtitle: 'Manage your shipping addresses',
-                                    onTap: _openMyAddresses,
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: widget.showAddresses
+                                        ? [
+                                            _buildAddressHeader(),
+                                            const SizedBox(height: 14),
+                                            _buildAddressList(),
+                                            const SizedBox(height: 24),
+                                            _buildBackToProfileButton(),
+                                          ]
+                                        : [
+                                            _buildUserCard(initial),
+                                            const SizedBox(height: 28),
+                                            const Text(
+                                              'Account Menu',
+                                              style: TextStyle(
+                                                color: ink,
+                                                fontSize: 21,
+                                                fontWeight: FontWeight.w800,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 14),
+                                            _buildProfileMenuCard(
+                                              icon: Icons.location_on_outlined,
+                                              title: 'My Address',
+                                              subtitle:
+                                                  'Manage your shipping addresses',
+                                              onTap: _openMyAddresses,
+                                            ),
+                                            const SizedBox(height: 12),
+                                            _buildProfileMenuCard(
+                                              icon: Icons.receipt_long_outlined,
+                                              title: 'My Purchases',
+                                              subtitle:
+                                                  'View your purchased items',
+                                              onTap: _openMyPurchases,
+                                            ),
+                                            const SizedBox(height: 12),
+                                            _buildProfileMenuCard(
+                                              icon: Icons.storefront_outlined,
+                                              title: 'My Marketplace',
+                                              subtitle:
+                                                  'Manage your listed products',
+                                              onTap: _openMyMarketplace,
+                                            ),
+                                            const SizedBox(height: 24),
+                                            _buildLogoutButton(),
+                                          ],
                                   ),
-                                  const SizedBox(height: 12),
-                                  _buildProfileMenuCard(
-                                    icon: Icons.receipt_long_outlined,
-                                    title: 'My Purchases',
-                                    subtitle: 'View your purchased items',
-                                    onTap: _openMyPurchases,
-                                  ),
-                                  const SizedBox(height: 12),
-                                  _buildProfileMenuCard(
-                                    icon: Icons.storefront_outlined,
-                                    title: 'My Marketplace',
-                                    subtitle: 'Manage your listed products',
-                                    onTap: _openMyMarketplace,
-                                  ),
-                                  const SizedBox(height: 24),
-                                  _buildLogoutButton(),
-                                ],
+                                ),
+                              ],
+                            ),
+                            _buildFooter(),
+                          ],
                         ),
                       ),
-                      _buildFooter(),
-                    ],
-                  ),
-                ),
+                    ),
+                  );
+                },
               ),
       ),
     );
@@ -749,13 +876,23 @@ class _ProfilePageState extends State<ProfilePage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(title, style: const TextStyle(
-                      color: ink, fontSize: 16, fontWeight: FontWeight.w700,
-                    )),
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        color: ink,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                     const SizedBox(height: 4),
-                    Text(subtitle, style: const TextStyle(
-                      color: muted, fontSize: 12, height: 1.3,
-                    )),
+                    Text(
+                      subtitle,
+                      style: const TextStyle(
+                        color: muted,
+                        fontSize: 12,
+                        height: 1.3,
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -997,7 +1134,12 @@ class _ProfilePageState extends State<ProfilePage> {
 
     return Column(
       children: _addresses.map((addr) {
-        final isPrimary = addr['is_primary'] == true;
+        final Map<String, dynamic> addressMap =
+            Map<String, dynamic>.from(addr as Map);
+        final int addressId = int.parse(addressMap['id'].toString());
+        final bool isPrimary = addressMap['is_primary'] == true;
+        final bool isUpdatingThis = _updatingPrimaryId == addressId;
+
         return Container(
           margin: const EdgeInsets.only(bottom: 12),
           padding: const EdgeInsets.all(16),
@@ -1013,7 +1155,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 children: [
                   Expanded(
                     child: Text(
-                      '${addr['recipient_name']} (${addr['phone_number']})',
+                      '${addressMap['recipient_name']} (${addressMap['phone_number']})',
                       style: const TextStyle(
                         color: ink,
                         fontSize: 15,
@@ -1021,7 +1163,7 @@ class _ProfilePageState extends State<ProfilePage> {
                       ),
                     ),
                   ),
-                  if (isPrimary)
+                  if (isPrimary) ...[
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 10,
@@ -1040,14 +1182,63 @@ class _ProfilePageState extends State<ProfilePage> {
                         ),
                       ),
                     ),
-                  const SizedBox(width: 10),
-                  GestureDetector(
-                    onTap: () => _deleteAddress(addr['id']),
+                    const SizedBox(width: 8),
+                  ] else ...[
+                    OutlinedButton(
+                      onPressed: isUpdatingThis
+                          ? null
+                          : () => _setPrimaryAddress(addressMap),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: green,
+                        side: const BorderSide(color: green),
+                        minimumSize: Size.zero,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                      ),
+                      child: isUpdatingThis
+                          ? const SizedBox(
+                              width: 12,
+                              height: 12,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: green,
+                              ),
+                            )
+                          : const Text(
+                              'Make Primary',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  OutlinedButton(
+                    onPressed: () => _deleteAddress(addressId),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFFC62828),
+                      side: const BorderSide(color: Color(0xFFC62828)),
+                      minimumSize: Size.zero,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
                     child: const Text(
                       'Delete',
                       style: TextStyle(
-                        color: Color(0xFFC62828),
-                        fontSize: 13,
+                        fontSize: 12,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -1056,12 +1247,12 @@ class _ProfilePageState extends State<ProfilePage> {
               ),
               const SizedBox(height: 8),
               Text(
-                addr['full_address'] ?? '',
+                addressMap['full_address']?.toString() ?? '',
                 style: const TextStyle(color: ink, fontSize: 14, height: 1.4),
               ),
               const SizedBox(height: 4),
               Text(
-                addr['city_province_postal'] ?? '',
+                addressMap['city_province_postal']?.toString() ?? '',
                 style: const TextStyle(color: muted, fontSize: 13),
               ),
             ],

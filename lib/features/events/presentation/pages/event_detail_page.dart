@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../../auth/pages/login_page.dart';
 import '../../models/event_model.dart';
 import '../../services/event_api_service.dart';
+import 'event_form_page.dart';
 
 class EventDetailPage extends StatefulWidget {
   final EventItem event;
@@ -25,12 +26,15 @@ class _EventDetailPageState extends State<EventDetailPage> {
   static const Color _border = Color(0xFFE5E9DF);
   static const Color _outlineBorder = Color(0xFF99BBA0);
   static const Color _statusFg = Color(0xFF548147);
+  static const Color _danger = Color(0xFFA63327);
 
   late EventItem _event;
+  EventAuthStatus _authStatus = const EventAuthStatus();
   List<EventCommentItem> _comments = [];
   bool _isLoadingComments = true;
   bool _isSubmittingParticipation = false;
   bool _isSubmittingComment = false;
+  bool _isDeleting = false;
   final TextEditingController _commentController = TextEditingController();
 
   @override
@@ -50,18 +54,79 @@ class _EventDetailPageState extends State<EventDetailPage> {
     final request = context.read<CookieRequest>();
     try {
       final results = await Future.wait<Object>([
+        EventApiService.fetchAuthStatus(request),
         EventApiService.fetchEventDetail(request, _event.id),
         EventApiService.fetchComments(request, _event.id),
       ]);
       if (!mounted) return;
       setState(() {
-        _event = results[0] as EventItem;
-        _comments = results[1] as List<EventCommentItem>;
+        _authStatus = results[0] as EventAuthStatus;
+        _event = results[1] as EventItem;
+        _comments = results[2] as List<EventCommentItem>;
         _isLoadingComments = false;
       });
     } catch (_) {
       if (!mounted) return;
       setState(() => _isLoadingComments = false);
+    }
+  }
+
+  Future<void> _openEditEvent() async {
+    final updated = await Navigator.of(context).push<EventItem?>(
+      MaterialPageRoute<EventItem?>(
+        builder: (_) => EventFormPage(existingEvent: _event),
+      ),
+    );
+    if (updated != null && mounted) {
+      setState(() => _event = updated);
+    }
+  }
+
+  Future<void> _confirmDeleteEvent() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Hapus Event?'),
+        content: Text(
+          'Event "${_event.title}" akan dihapus permanen dari aplikasi dan web PWS.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: _danger,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _isDeleting = true);
+    final request = context.read<CookieRequest>();
+    try {
+      await EventApiService.deleteEvent(request, _event.id);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Event berhasil dihapus.'),
+          backgroundColor: _green,
+        ),
+      );
+      Navigator.of(context).pop(true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isDeleting = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString())),
+      );
     }
   }
 
@@ -89,7 +154,7 @@ class _EventDetailPageState extends State<EventDetailPage> {
 
   Future<void> _toggleParticipation() async {
     final request = context.read<CookieRequest>();
-    if (!request.loggedIn) {
+    if (!_authStatus.authenticated) {
       await Navigator.of(context).push(
         MaterialPageRoute<void>(builder: (_) => const LoginPage()),
       );
@@ -130,7 +195,7 @@ class _EventDetailPageState extends State<EventDetailPage> {
 
   Future<void> _addComment() async {
     final request = context.read<CookieRequest>();
-    if (!request.loggedIn) {
+    if (!_authStatus.authenticated) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Silakan login terlebih dahulu untuk berkomentar.'),
@@ -212,7 +277,7 @@ class _EventDetailPageState extends State<EventDetailPage> {
 
   @override
   Widget build(BuildContext context) {
-    final request = context.watch<CookieRequest>();
+    final loggedIn = _authStatus.authenticated;
 
     return Scaffold(
       backgroundColor: _cream,
@@ -319,9 +384,60 @@ class _EventDetailPageState extends State<EventDetailPage> {
                       _bullet('Daftarkan keikutsertaan sebelum event dimulai.'),
                       _bullet('Hubungi penyelenggara untuk kebutuhan khusus.'),
                       const SizedBox(height: 22),
-                      _buildSchedulePanel(request.loggedIn),
+                      _buildSchedulePanel(loggedIn),
                       const SizedBox(height: 16),
-                      _buildRegistrationInfoPanel(request.loggedIn),
+                      _buildRegistrationInfoPanel(loggedIn),
+                      if (_authStatus.canManage) ...[
+                        const SizedBox(height: 16),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: _isDeleting ? null : _openEditEvent,
+                                icon: const Icon(Icons.edit_outlined, size: 17),
+                                label: const Text('Edit event'),
+                                style: OutlinedButton.styleFrom(
+                                  backgroundColor: Colors.white,
+                                  foregroundColor: _green,
+                                  side: const BorderSide(color: _outlineBorder),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 11,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: ElevatedButton.icon(
+                                onPressed: _isDeleting
+                                    ? null
+                                    : _confirmDeleteEvent,
+                                icon: const Icon(
+                                  Icons.delete_outline,
+                                  size: 17,
+                                ),
+                                label: Text(
+                                  _isDeleting ? 'Menghapus…' : 'Hapus event',
+                                ),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: _danger,
+                                  foregroundColor: Colors.white,
+                                  elevation: 0,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 11,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                       const SizedBox(height: 24),
                       Text(
                         'Komentar komunitas (${_comments.length})',
@@ -379,9 +495,7 @@ class _EventDetailPageState extends State<EventDetailPage> {
                                         onPressed: () =>
                                             _deleteComment(comment),
                                         style: TextButton.styleFrom(
-                                          foregroundColor: const Color(
-                                            0xFFA63327,
-                                          ),
+                                          foregroundColor: _danger,
                                           padding: EdgeInsets.zero,
                                           minimumSize: const Size(48, 28),
                                         ),
@@ -405,7 +519,7 @@ class _EventDetailPageState extends State<EventDetailPage> {
                             ),
                           ),
                         ),
-                      if (request.loggedIn)
+                      if (loggedIn)
                         Container(
                           padding: const EdgeInsets.all(16),
                           decoration: BoxDecoration(

@@ -8,7 +8,9 @@ import '../../events/presentation/pages/events_page.dart';
 import '../../home/presentation/landing_page.dart';
 
 class SignupPage extends StatefulWidget {
-  const SignupPage({super.key});
+  const SignupPage({super.key, this.fromLogin = false});
+
+  final bool fromLogin;
 
   @override
   State<SignupPage> createState() => _SignupPageState();
@@ -24,9 +26,10 @@ class _SignupPageState extends State<SignupPage> {
   bool _isLoading = false;
 
   static const green = Color(0xFF287D35);
-  static const cream = Color(0xFFFAF7F0);
+  static const cardBg = Color(0xFFEBF3E8);
+  static const cardBorder = Color(0xFFC2D6BE);
   static const ink = Color(0xFF1F3024);
-  static const muted = Color(0xFF68766B);
+  static const muted = Color(0xFF5A6B5E);
 
   @override
   void dispose() {
@@ -70,7 +73,7 @@ class _SignupPageState extends State<SignupPage> {
         messenger.showSnackBar(
           const SnackBar(
             content: Text(
-              'Registrasi berhasil! Silakan login.',
+              'Registration successful! Please log in.',
             ),
             backgroundColor: green,
           ),
@@ -78,7 +81,7 @@ class _SignupPageState extends State<SignupPage> {
       } else {
         if (!mounted) return;
 
-        String errorMessage = 'Registrasi gagal.';
+        String errorMessage = 'Registration failed.';
 
         if (data is Map) {
           for (final field in [
@@ -87,13 +90,13 @@ class _SignupPageState extends State<SignupPage> {
             'password',
             'non_field_errors',
           ]) {
-            if (data[field] is List &&
-                (data[field] as List).isNotEmpty) {
+            if (data[field] is List && (data[field] as List).isNotEmpty) {
               errorMessage = data[field][0].toString();
               break;
             }
           }
-          if (errorMessage == 'Registrasi gagal.' && data['message'] != null) {
+          if (errorMessage == 'Registration failed.' &&
+              data['message'] != null) {
             errorMessage = data['message'].toString();
           }
         }
@@ -111,7 +114,7 @@ class _SignupPageState extends State<SignupPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Tidak dapat terhubung ke server: $e',
+            'Unable to connect to the server: $e',
           ),
           backgroundColor: const Color(0xFFC62828),
         ),
@@ -130,46 +133,68 @@ class _SignupPageState extends State<SignupPage> {
     );
   }
 
-  void _openMarketplace() {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const MarketplacePage()),
-    );
+  void _navigateToModule(Widget page) {
+    if (widget.fromLogin && Navigator.canPop(context)) {
+      Navigator.of(context).pop<Widget>(page);
+    } else if (Navigator.canPop(context)) {
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute<void>(builder: (_) => page),
+      );
+    } else {
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => page),
+      );
+    }
   }
 
-  void _openEvents() {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const EventsPage()),
-    );
-  }
+  void _openMarketplace() => _navigateToModule(const MarketplacePage());
 
-  void _openEducation() {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const EducationPage()),
-    );
-  }
+  void _openEvents() => _navigateToModule(const EventsPage());
+
+  void _openEducation() => _navigateToModule(const EducationPage());
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: cream,
+      backgroundColor: Colors.white,
       body: SafeArea(
         bottom: false,
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _buildHeader(),
-              _buildWelcome(),
-              _buildSignupForm(),
-              _buildFooter(),
-            ],
-          ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            return SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _buildHeader(),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 36,
+                      ),
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 420),
+                          child: _buildSignupCard(),
+                        ),
+                      ),
+                    ),
+                    _buildFooter(),
+                  ],
+                ),
+              ),
+            );
+          },
         ),
       ),
     );
   }
 
   Widget _buildHeader() {
+    final canPop = Navigator.canPop(context);
+
     return Container(
       decoration: const BoxDecoration(
         gradient: LinearGradient(
@@ -181,31 +206,55 @@ class _SignupPageState extends State<SignupPage> {
       padding: const EdgeInsets.fromLTRB(16, 18, 16, 17),
       child: Column(
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+          Stack(
+            alignment: Alignment.center,
             children: [
-              const Text(
-                'EcoLove',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 25,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.5,
+              if (canPop)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: IconButton(
+                    onPressed: () => Navigator.maybePop(context),
+                    tooltip: 'Back',
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                      minWidth: 36,
+                      minHeight: 36,
+                    ),
+                    icon: const Icon(
+                      Icons.arrow_back_rounded,
+                      color: Colors.white,
+                      size: 24,
+                    ),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 5),
-              Image.asset(
-                'assets/images/ecolove_logo.png',
-                width: 31,
-                height: 31,
-                fit: BoxFit.contain,
-                errorBuilder: (context, error, stackTrace) {
-                  return const Icon(
-                    Icons.eco_rounded,
-                    color: Colors.white,
-                    size: 28,
-                  );
-                },
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    'EcoLove',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 25,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.5,
+                    ),
+                  ),
+                  const SizedBox(width: 5),
+                  Image.asset(
+                    'assets/images/ecolove_logo.png',
+                    width: 31,
+                    height: 31,
+                    fit: BoxFit.contain,
+                    errorBuilder: (context, error, stackTrace) {
+                      return const Icon(
+                        Icons.eco_rounded,
+                        color: Colors.white,
+                        size: 28,
+                      );
+                    },
+                  ),
+                ],
               ),
             ],
           ),
@@ -258,133 +307,108 @@ class _SignupPageState extends State<SignupPage> {
     );
   }
 
-  Widget _buildWelcome() {
+  Widget _buildSignupCard() {
     return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 18),
-      height: 490,
-      decoration: const BoxDecoration(
-        color: Color(0xFFE9F0E5),
-        borderRadius: BorderRadius.vertical(
-          bottom: Radius.circular(22),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const SizedBox(height: 30),
-          Center(
-            child: SizedBox(
-              height: 245,
-              width: 210,
-              child: CustomPaint(
-                painter: RegisterPlantPainter(),
-              ),
-            ),
-          ),
-          const SizedBox(height: 35),
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 35),
-            child: Text(
-              'Join EcoLove\ntoday.',
-              style: TextStyle(
-                color: ink,
-                fontSize: 32,
-                fontWeight: FontWeight.w800,
-                height: 1.3,
-              ),
-            ),
-          ),
-          const SizedBox(height: 27),
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 35),
-            child: Text(
-              'Create an account to discover pre-loved items, share stories, and sell your belongings.',
-              style: TextStyle(
-                color: muted,
-                fontSize: 16,
-                height: 1.55,
-              ),
-            ),
+      padding: const EdgeInsets.fromLTRB(26, 30, 26, 26),
+      decoration: BoxDecoration(
+        color: cardBg,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: cardBorder, width: 1.2),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x0F1F3024),
+            blurRadius: 18,
+            offset: Offset(0, 8),
           ),
         ],
       ),
-    );
-  }
-
-  Widget _buildSignupForm() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(18, 38, 18, 40),
       child: Form(
         key: _formKey,
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            Center(
+              child: Container(
+                width: 56,
+                height: 56,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: cardBorder),
+                ),
+                child: CustomPaint(
+                  painter: RegisterPlantPainter(),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
             const Text(
-              'Create an account',
+              'Join EcoLove today.',
+              textAlign: TextAlign.center,
               style: TextStyle(
                 color: ink,
-                fontSize: 29,
+                fontSize: 24,
                 fontWeight: FontWeight.w800,
+                letterSpacing: -0.3,
               ),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 6),
             const Text(
-              'Start your eco-friendly journey with us.',
+              'Create an account to discover pre-loved items, share stories, and sell your belongings.',
+              textAlign: TextAlign.center,
               style: TextStyle(
                 color: muted,
-                fontSize: 16,
+                fontSize: 13.5,
+                height: 1.45,
               ),
             ),
-            const SizedBox(height: 34),
+            const SizedBox(height: 24),
             _fieldLabel('Username'),
-            const SizedBox(height: 9),
+            const SizedBox(height: 6),
             TextFormField(
               controller: _usernameController,
               textInputAction: TextInputAction.next,
               decoration: _inputDecoration('Choose a username'),
               validator: (value) {
                 if (value == null || value.trim().isEmpty) {
-                  return 'Username wajib diisi';
+                  return 'Username is required';
                 }
                 return null;
               },
             ),
-            const SizedBox(height: 28),
+            const SizedBox(height: 16),
             _fieldLabel('Email'),
-            const SizedBox(height: 9),
+            const SizedBox(height: 6),
             TextFormField(
               controller: _emailController,
               keyboardType: TextInputType.emailAddress,
               textInputAction: TextInputAction.next,
-              decoration: _inputDecoration(
-                'Enter your email address',
-              ),
+              decoration: _inputDecoration('Enter your email address'),
               validator: (value) {
                 if (value == null || value.trim().isEmpty) {
-                  return 'Email wajib diisi';
+                  return 'Email is required';
                 }
 
-                final emailRegex =
-                    RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+                final emailRegex = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
 
                 if (!emailRegex.hasMatch(value.trim())) {
-                  return 'Format email tidak valid';
+                  return 'Invalid email format';
                 }
 
                 return null;
               },
             ),
-            const SizedBox(height: 28),
+            const SizedBox(height: 16),
             _fieldLabel('Password'),
-            const SizedBox(height: 9),
+            const SizedBox(height: 6),
             TextFormField(
               controller: _passwordController,
               obscureText: _hidePassword,
               textInputAction: TextInputAction.done,
               onFieldSubmitted: (_) => _submitSignup(),
-              decoration: _inputDecoration(
-                'Create a password',
-              ).copyWith(
+              decoration: _inputDecoration('Create a password').copyWith(
                 suffixIcon: IconButton(
                   onPressed: () {
                     setState(() {
@@ -396,42 +420,42 @@ class _SignupPageState extends State<SignupPage> {
                         ? Icons.visibility_off_outlined
                         : Icons.visibility_outlined,
                     color: muted,
+                    size: 20,
                   ),
                 ),
               ),
               validator: (value) {
                 if (value == null || value.isEmpty) {
-                  return 'Password wajib diisi';
+                  return 'Password is required';
                 }
 
                 if (value.length < 8) {
-                  return 'Password minimal 8 karakter';
+                  return 'Password must be at least 8 characters';
                 }
 
                 if (!RegExp(r'[A-Z]').hasMatch(value)) {
-                  return 'Password harus memiliki huruf kapital';
+                  return 'Password must contain at least 1 uppercase letter';
                 }
 
                 if (!RegExp(r'[^a-zA-Z]').hasMatch(value)) {
-                  return 'Password harus memiliki minimal 1 angka atau karakter khusus';
+                  return 'Password must contain at least 1 number or special character';
                 }
 
                 return null;
               },
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
             const Text(
               '* Minimum 8 characters, containing at least 1 uppercase letter and 1 unique character (e.g., !, @12).',
               style: TextStyle(
                 color: muted,
-                fontSize: 12,
-                height: 1.5,
+                fontSize: 11.5,
+                height: 1.4,
               ),
             ),
-            const SizedBox(height: 38),
+            const SizedBox(height: 22),
             SizedBox(
-              width: double.infinity,
-              height: 49,
+              height: 48,
               child: FilledButton(
                 onPressed: _isLoading ? null : _submitSignup,
                 style: FilledButton.styleFrom(
@@ -453,21 +477,21 @@ class _SignupPageState extends State<SignupPage> {
                     : const Text(
                         'Sign Up',
                         style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
               ),
             ),
-            const SizedBox(height: 48),
-            Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
+            const SizedBox(height: 20),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 const Text(
                   'Already have an account? ',
                   style: TextStyle(
                     color: muted,
-                    fontSize: 14,
+                    fontSize: 13.5,
                   ),
                 ),
                 GestureDetector(
@@ -478,8 +502,8 @@ class _SignupPageState extends State<SignupPage> {
                     'Log in here',
                     style: TextStyle(
                       color: green,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
@@ -496,7 +520,7 @@ class _SignupPageState extends State<SignupPage> {
       label,
       style: const TextStyle(
         color: ink,
-        fontSize: 15,
+        fontSize: 13.5,
         fontWeight: FontWeight.w600,
       ),
     );
@@ -507,24 +531,24 @@ class _SignupPageState extends State<SignupPage> {
       hintText: hint,
       hintStyle: const TextStyle(
         color: muted,
-        fontSize: 14,
+        fontSize: 13.5,
       ),
       filled: true,
       fillColor: Colors.white,
       contentPadding: const EdgeInsets.symmetric(
-        horizontal: 16,
-        vertical: 17,
+        horizontal: 14,
+        vertical: 14,
       ),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
         borderSide: const BorderSide(
-          color: Color(0xFFDDE5DC),
+          color: Color(0xFFC2D6BE),
         ),
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
         borderSide: const BorderSide(
-          color: Color(0xFFDDE5DC),
+          color: Color(0xFFC2D6BE),
         ),
       ),
       focusedBorder: OutlineInputBorder(
@@ -554,11 +578,18 @@ class _SignupPageState extends State<SignupPage> {
 class RegisterPlantPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
-    const scale = 0.9;
+    final scale = (size.width / 180).clamp(
+      0.05,
+      size.height / 260,
+    );
 
     canvas.save();
 
-    canvas.translate(12, 0);
+    canvas.translate(
+      (size.width - 180 * scale) / 2,
+      (size.height - 260 * scale) / 2,
+    );
+
     canvas.scale(scale);
 
     final fillPaint = Paint()
@@ -568,11 +599,11 @@ class RegisterPlantPainter extends CustomPainter {
     final strokePaint = Paint()
       ..color = const Color(0xFF2F803A)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 5
+      ..strokeWidth = 11
       ..strokeJoin = StrokeJoin.round;
 
     final stem = Path()
-      ..moveTo(90, 260)
+      ..moveTo(90, 245)
       ..lineTo(90, 75);
 
     canvas.drawPath(
@@ -580,7 +611,8 @@ class RegisterPlantPainter extends CustomPainter {
       Paint()
         ..color = const Color(0xFF2F803A)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 4,
+        ..strokeWidth = 10
+        ..strokeCap = StrokeCap.round,
     );
 
     final leftLeaf = Path()
