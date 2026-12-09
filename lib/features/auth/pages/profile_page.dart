@@ -795,8 +795,11 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   void _openMyPurchases() {
-    _showSnack('The My Purchases page will be connected in the next stage.');
-  }
+  Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const MyPurchasesPage()),
+    );
+  }  
 
   @override
   Widget build(BuildContext context) {
