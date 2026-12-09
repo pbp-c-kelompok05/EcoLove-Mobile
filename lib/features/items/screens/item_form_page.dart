@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:pbp_django_auth/pbp_django_auth.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../config/api_config.dart';
 import '../models/item_model.dart';
 
@@ -119,9 +120,14 @@ class _ItemFormPageState extends State<ItemFormPage> {
 
     try {
       final multipartReq = http.MultipartRequest('POST', Uri.parse(endpoint));
+      final prefs = await SharedPreferences.getInstance();
+      final token = prefs.getString('auth_token') ?? '';
 
-      // Header agar Django mengenali request Flutter & melampirkan session cookie
+      // Header agar Django mengenali request Flutter & melampirkan session cookie / token
       multipartReq.headers['X-Requested-With'] = 'XMLHttpRequest';
+      if (token.isNotEmpty) {
+        multipartReq.headers['Authorization'] = 'Token $token';
+      }
       if (cookieRequest.cookies.isNotEmpty) {
         multipartReq.headers['Cookie'] = cookieRequest.cookies.entries
             .map((e) => '${e.key}=${e.value.value}')

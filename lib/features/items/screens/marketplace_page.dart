@@ -1,6 +1,9 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:pbp_django_auth/pbp_django_auth.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/api_config.dart';
 import '../models/item_model.dart';
@@ -24,12 +27,22 @@ class _MarketplacePageState extends State<MarketplacePage> {
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   late Future<List<Item>> _itemsFuture;
+  bool _hasAuthToken = false;
 
   @override
   void initState() {
     super.initState();
     final request = context.read<CookieRequest>();
     _itemsFuture = _fetchPublicItems(request);
+    _syncAuthToken();
+  }
+
+  Future<void> _syncAuthToken() async {
+    final prefs = await SharedPreferences.getInstance();
+    final hasToken = (prefs.getString('auth_token') ?? '').isNotEmpty;
+    if (mounted && hasToken != _hasAuthToken) {
+      setState(() => _hasAuthToken = hasToken);
+    }
   }
 
   @override
@@ -39,9 +52,20 @@ class _MarketplacePageState extends State<MarketplacePage> {
   }
 
   Future<List<Item>> _fetchPublicItems(CookieRequest request) async {
-    final response = await request.get(
-      '${ApiConfig.baseUrl}/marketplace/api/drf/items/',
-    );
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString('auth_token') ?? '';
+    dynamic response;
+    if (!request.loggedIn && token.isNotEmpty) {
+      final res = await http.get(
+        Uri.parse('${ApiConfig.baseUrl}/marketplace/api/drf/items/'),
+        headers: {'Authorization': 'Token $token', 'Accept': 'application/json'},
+      );
+      response = jsonDecode(res.body);
+    } else {
+      response = await request.get(
+        '${ApiConfig.baseUrl}/marketplace/api/drf/items/',
+      );
+    }
     final List<Item> items = [];
     for (final d in (response as List<dynamic>)) {
       if (d != null) {
@@ -53,6 +77,7 @@ class _MarketplacePageState extends State<MarketplacePage> {
 
   void _refreshItems() {
     final request = context.read<CookieRequest>();
+    _syncAuthToken();
     setState(() {
       _itemsFuture = _fetchPublicItems(request);
     });
@@ -60,7 +85,10 @@ class _MarketplacePageState extends State<MarketplacePage> {
 
   Future<void> _goToSellItem() async {
     final request = context.read<CookieRequest>();
-    if (!request.loggedIn) {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    final hasToken = (prefs.getString('auth_token') ?? '').isNotEmpty;
+    if (!request.loggedIn && !hasToken) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Please login first to sell an item.'),
@@ -90,7 +118,9 @@ class _MarketplacePageState extends State<MarketplacePage> {
   }
 
   @override
-  Widget build(BuildContext context) {  
+  Widget build(BuildContext context) {
+    final isLoggedIn =
+        context.watch<CookieRequest>().loggedIn || _hasAuthToken;
     return Scaffold(
       backgroundColor: bgCream,
       appBar: AppBar(
@@ -102,6 +132,18 @@ class _MarketplacePageState extends State<MarketplacePage> {
           style: TextStyle(fontWeight: FontWeight.bold),
         ),
       ),
+      floatingActionButton: isLoggedIn
+          ? FloatingActionButton.extended(
+              onPressed: _goToSellItem,
+              backgroundColor: primaryGreen,
+              foregroundColor: Colors.white,
+              icon: const Icon(Icons.add),
+              label: const Text(
+                'Sell an Item',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+            )
+          : null,
       body: RefreshIndicator(
         color: primaryGreen,
         onRefresh: () async => _refreshItems(),
@@ -319,7 +361,10 @@ class _MarketplacePageState extends State<MarketplacePage> {
 
   Future<void> _toggleReaction(Item item, {required bool isLike}) async {
     final request = context.read<CookieRequest>();
-    if (!request.loggedIn) {
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString('auth_token') ?? '';
+    if (!request.loggedIn && token.isEmpty) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
@@ -331,33 +376,44 @@ class _MarketplacePageState extends State<MarketplacePage> {
     }
 
     final action = isLike ? 'like-ajax' : 'dislike-ajax';
+    final url = '${ApiConfig.baseUrl}/marketplace/$action/${item.id}/';
     try {
-      final response = await request.post(
-        '${ApiConfig.baseUrl}/marketplace/$action/${item.id}/',
-        {},
-      );
+      dynamic response;
+      if (request.loggedIn) {
+        response = await request.post(url, {});
+      } else {
+        final res = await http.post(
+          Uri.parse(url),
+          headers: {
+            'Authorization': 'Token $token',
+            'X-Requested-With': 'XMLHttpRequest',
+          },
+        );
+        response = jsonDecode(res.body);
+      }
       if (!mounted) return;
-      setState(() {
-        if (response is Map<String, dynamic>) {
-          if (response.containsKey('likes') ||
-              response.containsKey('likes_count')) {
-            item.likes =
-                int.tryParse(
-                  (response['likes_count'] ?? response['likes']).toString(),
-                ) ??
-                item.likes;
-          }
-          if (response.containsKey('dislikes') ||
-              response.containsKey('dislikes_count')) {
-            item.dislikes =
-                int.tryParse(
-                  (response['dislikes_count'] ?? response['dislikes'])
-                      .toString(),
-                ) ??
-                item.dislikes;
-          }
+      if (response is Map<String, dynamic>) {
+        final rawLikes =
+            response['like_count'] ?? response['likes_count'] ?? response['likes'];
+        final rawDislikes = response['dislike_count'] ??
+            response['dislikes_count'] ??
+            response['dislikes'];
+        if (rawLikes != null || rawDislikes != null) {
+          setState(() {
+            if (rawLikes != null) {
+              item.likes = int.tryParse(rawLikes.toString()) ?? item.likes;
+            }
+            if (rawDislikes != null) {
+              item.dislikes =
+                  int.tryParse(rawDislikes.toString()) ?? item.dislikes;
+            }
+          });
+        } else if (response['message'] != null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(response['message'].toString())),
+          );
         }
-      });
+      }
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(

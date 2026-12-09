@@ -1,6 +1,9 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:pbp_django_auth/pbp_django_auth.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../config/api_config.dart';
 import '../models/item_model.dart';
 import '../../auth/pages/login_page.dart';
@@ -28,10 +31,21 @@ class _MyMarketplacePageState extends State<MyMarketplacePage> {
   }
 
   Future<List<Item>> _fetchMyItems(CookieRequest request) async {
-    if (!request.loggedIn) {
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString('auth_token') ?? '';
+    if (!request.loggedIn && token.isEmpty) {
       throw Exception('Silakan login terlebih dahulu untuk mengelola barang kamu.');
     }
-    final response = await request.get('${ApiConfig.baseUrl}/marketplace/api/drf/my-items/');
+    dynamic response;
+    if (request.loggedIn) {
+      response = await request.get('${ApiConfig.baseUrl}/marketplace/api/drf/my-items/');
+    } else {
+      final res = await http.get(
+        Uri.parse('${ApiConfig.baseUrl}/marketplace/api/drf/my-items/'),
+        headers: {'Authorization': 'Token $token', 'Accept': 'application/json'},
+      );
+      response = jsonDecode(res.body);
+    }
     if (response is Map<String, dynamic>) {
       throw Exception(response['detail'] ?? 'Akses ditolak. Pastikan kamu sudah login.');
     }
@@ -53,7 +67,10 @@ class _MyMarketplacePageState extends State<MyMarketplacePage> {
 
   Future<void> _openItemForm({Item? item}) async {
     final request = context.read<CookieRequest>();
-    if (!request.loggedIn) {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    final hasToken = (prefs.getString('auth_token') ?? '').isNotEmpty;
+    if (!request.loggedIn && !hasToken) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Please login first to sell or edit an item.'),
@@ -108,11 +125,25 @@ class _MyMarketplacePageState extends State<MyMarketplacePage> {
     if (confirmed != true || !mounted) return;
 
     final request = context.read<CookieRequest>();
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString('auth_token') ?? '';
+    final url = '${ApiConfig.baseUrl}/marketplace/delete/ajax/${item.id}/';
     try {
-      await request.post(
-        '${ApiConfig.baseUrl}/marketplace/delete/ajax/${item.id}/',
-        {},
-      );
+      if (request.loggedIn) {
+        await request.post(url, {});
+      } else {
+        final res = await http.post(
+          Uri.parse(url),
+          headers: {
+            'Authorization': 'Token $token',
+            'X-Requested-With': 'XMLHttpRequest',
+          },
+        );
+        if (res.statusCode >= 400) {
+          final body = jsonDecode(res.body);
+          throw Exception(body['message'] ?? 'Gagal menghapus barang.');
+        }
+      }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('"${item.name}" berhasil dihapus.')),

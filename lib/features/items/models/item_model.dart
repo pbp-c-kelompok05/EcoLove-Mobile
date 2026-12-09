@@ -35,8 +35,8 @@ class Item {
       category: fields['category'] ?? 'Others',
       image: fields['image'],
       seller: (fields['seller_username'] ?? fields['seller'] ?? fields['user'] ?? 'unknown').toString(),
-      likes: int.tryParse((fields['likes_count'] ?? fields['likes'] ?? 0).toString()) ?? 0,
-      dislikes: int.tryParse((fields['dislikes_count'] ?? fields['dislikes'] ?? 0).toString()) ?? 0,
+      likes: int.tryParse((fields['like_count'] ?? fields['likes_count'] ?? fields['likes'] ?? 0).toString()) ?? 0,
+      dislikes: int.tryParse((fields['dislike_count'] ?? fields['dislikes_count'] ?? fields['dislikes'] ?? 0).toString()) ?? 0,
       isOwner: fields['is_owner'] == true,
     );
   }

@@ -1,6 +1,9 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:pbp_django_auth/pbp_django_auth.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../config/api_config.dart';
 import '../models/item_model.dart';
 import 'my_marketplace_page.dart';
@@ -22,10 +25,32 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
   static const Color darkText = Color(0xFF1F2A1E);
 
   bool _isReacting = false;
+  String _cachedUsername = '';
+  bool _hasAuthToken = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCachedAuth();
+  }
+
+  Future<void> _loadCachedAuth() async {
+    final prefs = await SharedPreferences.getInstance();
+    final username = prefs.getString('username') ?? '';
+    final hasToken = (prefs.getString('auth_token') ?? '').isNotEmpty;
+    if (!mounted) return;
+    setState(() {
+      _cachedUsername = username;
+      _hasAuthToken = hasToken;
+    });
+  }
 
   Future<void> _toggleReaction({required bool isLike}) async {
     final request = context.read<CookieRequest>();
-    if (!request.loggedIn) {
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString('auth_token') ?? '';
+    if (!request.loggedIn && token.isEmpty) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Silakan login terlebih dahulu untuk memberi like/dislike.')),
       );
@@ -35,27 +60,49 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
 
     setState(() => _isReacting = true);
     final action = isLike ? 'like-ajax' : 'dislike-ajax';
+    final url = '${ApiConfig.baseUrl}/marketplace/$action/${widget.item.id}/';
     try {
-      final response = await request.post(
-        '${ApiConfig.baseUrl}/marketplace/$action/${widget.item.id}/',
-        {},
-      );
+      dynamic response;
+      if (request.loggedIn) {
+        response = await request.post(url, {});
+      } else {
+        final res = await http.post(
+          Uri.parse(url),
+          headers: {
+            'Authorization': 'Token $token',
+            'X-Requested-With': 'XMLHttpRequest',
+          },
+        );
+        response = jsonDecode(res.body);
+      }
       if (!mounted) return;
-      setState(() {
-        if (response is Map<String, dynamic>) {
-          if (response.containsKey('likes') || response.containsKey('likes_count')) {
-            widget.item.likes = int.tryParse(
-                    (response['likes_count'] ?? response['likes']).toString()) ??
-                widget.item.likes;
+      if (response is Map<String, dynamic>) {
+        final rawLikes =
+            response['like_count'] ?? response['likes_count'] ?? response['likes'];
+        final rawDislikes = response['dislike_count'] ??
+            response['dislikes_count'] ??
+            response['dislikes'];
+        setState(() {
+          if (rawLikes != null) {
+            widget.item.likes =
+                int.tryParse(rawLikes.toString()) ?? widget.item.likes;
           }
-          if (response.containsKey('dislikes') || response.containsKey('dislikes_count')) {
-            widget.item.dislikes = int.tryParse(
-                    (response['dislikes_count'] ?? response['dislikes']).toString()) ??
-                widget.item.dislikes;
+          if (rawDislikes != null) {
+            widget.item.dislikes =
+                int.tryParse(rawDislikes.toString()) ?? widget.item.dislikes;
           }
+          _isReacting = false;
+        });
+        if (rawLikes == null &&
+            rawDislikes == null &&
+            response['message'] != null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(response['message'].toString())),
+          );
         }
-        _isReacting = false;
-      });
+      } else {
+        setState(() => _isReacting = false);
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() => _isReacting = false);
@@ -68,14 +115,18 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
   @override
   Widget build(BuildContext context) {
     final request = context.watch<CookieRequest>();
-    final loggedInUsername =
+    final cookieUsername =
         (request.jsonData['user']?['username'] ?? request.jsonData['username'])
             ?.toString();
+    final effectiveLoggedIn = request.loggedIn || _hasAuthToken;
+    final effectiveUsername =
+        (cookieUsername != null && cookieUsername.isNotEmpty)
+            ? cookieUsername
+            : _cachedUsername;
     final isOwner = widget.item.isOwner ||
-        (request.loggedIn &&
-            loggedInUsername != null &&
-            loggedInUsername.isNotEmpty &&
-            loggedInUsername == widget.item.seller);
+        (effectiveLoggedIn &&
+            effectiveUsername.isNotEmpty &&
+            effectiveUsername == widget.item.seller);
 
     final imageUrl = widget.item.image != null && widget.item.image!.isNotEmpty
         ? (widget.item.image!.startsWith('http')
@@ -194,23 +245,25 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
             ),
             const SizedBox(height: 18),
 
-            // Tombol Like & Dislike
-            Row(
-              children: [
-                _reactionButton(
-                  emoji: '👍',
-                  count: widget.item.likes,
-                  onTap: () => _toggleReaction(isLike: true),
-                ),
-                const SizedBox(width: 10),
-                _reactionButton(
-                  emoji: '👎',
-                  count: widget.item.dislikes,
-                  onTap: () => _toggleReaction(isLike: false),
-                ),
-              ],
-            ),
-            const SizedBox(height: 24),
+            // Tombol Like & Dislike (disembunyikan untuk pemilik item)
+            if (!isOwner) ...[
+              Row(
+                children: [
+                  _reactionButton(
+                    emoji: '👍',
+                    count: widget.item.likes,
+                    onTap: () => _toggleReaction(isLike: true),
+                  ),
+                  const SizedBox(width: 10),
+                  _reactionButton(
+                    emoji: '👎',
+                    count: widget.item.dislikes,
+                    onTap: () => _toggleReaction(isLike: false),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 24),
+            ],
 
             // Tombol Utama Bawah (Owner vs Buyer)
             if (isOwner)
