@@ -36,7 +36,7 @@ dependencies:
   provider: ^6.1.2
   cupertino_icons: ^2.0.0
   shared_preferences: ^2.5.3
-
+  json_annotation: ^4.12.0
   material_ui: any
   url_launcher: ^6.3.3
 dev_dependencies:
