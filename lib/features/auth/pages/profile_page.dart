@@ -22,7 +22,6 @@ const _red = Color(0xFFC62828);
 const _border = Color(0xFFDDE5DC);
 const _timeout = Duration(seconds: 15);
 
-
 // Helpers
 
 Future<Map<String, String>> _getHeaders() async {
@@ -549,6 +548,7 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   /// [showLoader] true hanya untuk load awal. Untuk refresh / setelah aksi,
+  /// UI tidak diganti spinner supaya RefreshIndicator tetap hidup.
   Future<void> _loadProfileAndAddresses({bool showLoader = false}) async {
     if (showLoader && mounted) setState(() => _isLoading = true);
 
@@ -621,22 +621,43 @@ class _ProfilePageState extends State<ProfilePage> {
     }
   }
 
-  Future<void> _clearCookieSession() async {
+  /// Membersihkan sesi CookieRequest secara lokal (tidak bergantung pada
+  /// balasan server). [request] harus diambil SEBELUM await pertama.
+  Future<void> _clearCookieSession(CookieRequest request) async {
     try {
-      final request = context.read<CookieRequest>();
-      request.loggedIn = false;
+      request.cookies.clear();
+      request.headers.remove('cookie');
       request.jsonData = {};
-      await request.logout('${AuthService.baseUrl}/logout/');
+      request.loggedIn = false;
+
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('cookies');
     } catch (_) {}
   }
 
   Future<void> _forceRedirectToLogin() async {
+    final request = context.read<CookieRequest>();
     await AuthService.logout();
-    await _clearCookieSession();
+    await _clearCookieSession(request);
     if (!mounted) return;
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(builder: (_) => const LoginPage()),
+    );
+  }
+
+  Future<void> _handleLogout() async {
+    final request = context.read<CookieRequest>();
+    await AuthService.logout();
+    await _clearCookieSession(request);
+    if (!mounted) return;
+
+    _showSnack('Logged out successfully.');
+
+    Navigator.pushAndRemoveUntil(
+      context,
+      MaterialPageRoute(builder: (_) => const LandingPage()),
+      (route) => false,
     );
   }
 
@@ -754,20 +775,6 @@ class _ProfilePageState extends State<ProfilePage> {
     }
   }
 
-  Future<void> _handleLogout() async {
-    await AuthService.logout();
-    await _clearCookieSession();
-    if (!mounted) return;
-
-    _showSnack('Logged out successfully.');
-
-    Navigator.pushAndRemoveUntil(
-      context,
-      MaterialPageRoute(builder: (_) => const LandingPage()),
-      (route) => false,
-    );
-  }
-
   void _goHome() {
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(builder: (_) => const LandingPage()),
@@ -808,11 +815,11 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   void _openMyPurchases() {
-  Navigator.push(
+    Navigator.push(
       context,
       MaterialPageRoute(builder: (_) => const MyPurchasesPage()),
     );
-  }  
+  }
 
   @override
   Widget build(BuildContext context) {
