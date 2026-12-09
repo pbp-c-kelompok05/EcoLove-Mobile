@@ -11,6 +11,513 @@ import '../../education/presentation/pages/education_page.dart';
 import '../../events/presentation/pages/events_page.dart';
 import '../../home/presentation/landing_page.dart';
 
+const _green = Color(0xFF287D35);
+const _cream = Color(0xFFFAF7F0);
+const _ink = Color(0xFF1F3024);
+const _muted = Color(0xFF68766B);
+const _red = Color(0xFFC62828);
+const _border = Color(0xFFDDE5DC);
+const _timeout = Duration(seconds: 15);
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+Future<Map<String, String>> _getHeaders() async {
+  final rawHeaders = await AuthService.getAuthHeaders();
+  return Map<String, String>.from(rawHeaders);
+}
+
+dynamic _safeDecode(http.Response response) {
+  try {
+    if (response.body.isEmpty) return null;
+    return jsonDecode(response.body);
+  } catch (_) {
+    return null;
+  }
+}
+
+String _extractMessage(http.Response response, String fallback) {
+  final data = _safeDecode(response);
+  if (data is Map && data['message'] is String) return data['message'];
+  return fallback;
+}
+
+String _extractError(http.Response response, String fallback) {
+  final data = _safeDecode(response);
+  if (data is Map) {
+    for (final val in data.values) {
+      if (val is List && val.isNotEmpty) return val[0].toString();
+      if (val is String && val.isNotEmpty) return val;
+    }
+  }
+  return '$fallback (${response.statusCode})';
+}
+
+Widget _fieldLabel(String label) {
+  return Text(
+    label,
+    style: const TextStyle(
+      color: _ink,
+      fontSize: 14,
+      fontWeight: FontWeight.w600,
+    ),
+  );
+}
+
+InputDecoration _inputDecoration(String hint) {
+  return InputDecoration(
+    hintText: hint,
+    hintStyle: const TextStyle(color: _muted, fontSize: 14),
+    filled: true,
+    fillColor: Colors.white,
+    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+    border: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: const BorderSide(color: _border),
+    ),
+    enabledBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: const BorderSide(color: _border),
+    ),
+    focusedBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: const BorderSide(color: _green, width: 1.5),
+    ),
+  );
+}
+
+class _SheetButtons extends StatelessWidget {
+  const _SheetButtons({
+    required this.onCancel,
+    required this.onSave,
+    required this.isSaving,
+    required this.saveLabel,
+  });
+
+  final VoidCallback onCancel;
+  final VoidCallback onSave;
+  final bool isSaving;
+  final String saveLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(12),
+    );
+    return Row(
+      children: [
+        Expanded(
+          child: OutlinedButton(
+            onPressed: isSaving ? null : onCancel,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: _green,
+              side: const BorderSide(color: _green),
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              shape: shape,
+            ),
+            child: const Text('Cancel'),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: FilledButton(
+            onPressed: isSaving ? null : onSave,
+            style: FilledButton.styleFrom(
+              backgroundColor: _green,
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              shape: shape,
+            ),
+            child: isSaving
+                ? const SizedBox(
+                    height: 18,
+                    width: 18,
+                    child: CircularProgressIndicator(
+                      color: Colors.white,
+                      strokeWidth: 2,
+                    ),
+                  )
+                : Text(saveLabel),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SheetError extends StatelessWidget {
+  const _SheetError(this.message);
+  final String? message;
+
+  @override
+  Widget build(BuildContext context) {
+    if (message == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Text(
+        message!,
+        style: const TextStyle(color: _red, fontSize: 13),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Edit Profile Sheet (username read-only)
+// ---------------------------------------------------------------------------
+
+class _EditProfileSheet extends StatefulWidget {
+  const _EditProfileSheet({required this.username, required this.email});
+
+  final String username;
+  final String email;
+
+  @override
+  State<_EditProfileSheet> createState() => _EditProfileSheetState();
+}
+
+class _EditProfileSheetState extends State<_EditProfileSheet> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _usernameController;
+  late final TextEditingController _emailController;
+  bool _isSaving = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _usernameController = TextEditingController(text: widget.username);
+    _emailController = TextEditingController(text: widget.email);
+  }
+
+  @override
+  void dispose() {
+    _usernameController.dispose();
+    _emailController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() {
+      _isSaving = true;
+      _error = null;
+    });
+
+    try {
+      final headers = await _getHeaders();
+      final response = await http
+          .patch(
+            Uri.parse('${AuthService.baseUrl}/profile/'),
+            headers: headers,
+            body: jsonEncode({
+              'username': widget.username,
+              'email': _emailController.text.trim(),
+            }),
+          )
+          .timeout(_timeout);
+
+      if (!mounted) return;
+
+      if (response.statusCode == 200) {
+        Navigator.pop(
+          context,
+          _extractMessage(response, 'Profile updated successfully!'),
+        );
+      } else {
+        setState(() {
+          _isSaving = false;
+          _error = _extractError(response, 'Failed to update profile.');
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isSaving = false;
+        _error = 'Connection error: $e';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(
+        left: 20,
+        right: 20,
+        top: 24,
+        bottom: MediaQuery.of(context).viewInsets.bottom + 24,
+      ),
+      child: Form(
+        key: _formKey,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Edit Profile',
+                style: TextStyle(
+                  color: _ink,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 18),
+              _fieldLabel('Username'),
+              const SizedBox(height: 8),
+              TextFormField(
+                controller: _usernameController,
+                enabled: false,
+                readOnly: true,
+                style: const TextStyle(color: _muted),
+                decoration: _inputDecoration('Enter username').copyWith(
+                  fillColor: const Color(0xFFF2F5F1),
+                  suffixIcon: const Icon(
+                    Icons.lock_outline,
+                    size: 18,
+                    color: _muted,
+                  ),
+                  disabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(color: _border),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Username cannot be changed.',
+                style: TextStyle(color: _muted, fontSize: 12),
+              ),
+              const SizedBox(height: 16),
+              _fieldLabel('Email'),
+              const SizedBox(height: 8),
+              TextFormField(
+                controller: _emailController,
+                keyboardType: TextInputType.emailAddress,
+                decoration: _inputDecoration('Enter email'),
+                validator: (v) {
+                  final value = v?.trim() ?? '';
+                  if (value.isEmpty) return 'Email is required';
+                  if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(value)) {
+                    return 'Invalid email format';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 22),
+              _SheetError(_error),
+              _SheetButtons(
+                onCancel: () => Navigator.pop(context),
+                onSave: _submit,
+                isSaving: _isSaving,
+                saveLabel: 'Save Changes',
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Add Address Sheet
+// ---------------------------------------------------------------------------
+
+class _AddAddressSheet extends StatefulWidget {
+  const _AddAddressSheet();
+
+  @override
+  State<_AddAddressSheet> createState() => _AddAddressSheetState();
+}
+
+class _AddAddressSheetState extends State<_AddAddressSheet> {
+  final _formKey = GlobalKey<FormState>();
+  final _recipientController = TextEditingController();
+  final _phoneController = TextEditingController(text: '+62');
+  final _cityController = TextEditingController();
+  final _fullAddressController = TextEditingController();
+  bool _isPrimary = false;
+  bool _isSaving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _recipientController.dispose();
+    _phoneController.dispose();
+    _cityController.dispose();
+    _fullAddressController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() {
+      _isSaving = true;
+      _error = null;
+    });
+
+    try {
+      final headers = await _getHeaders();
+      final response = await http
+          .post(
+            Uri.parse('${AuthService.baseUrl}/addresses/'),
+            headers: headers,
+            body: jsonEncode({
+              'recipient_name': _recipientController.text.trim(),
+              'phone_number': _phoneController.text.trim(),
+              'city_province_postal': _cityController.text.trim(),
+              'full_address': _fullAddressController.text.trim(),
+              'is_primary': _isPrimary,
+            }),
+          )
+          .timeout(_timeout);
+
+      if (!mounted) return;
+
+      if (response.statusCode == 201 || response.statusCode == 200) {
+        Navigator.pop(
+          context,
+          _extractMessage(response, 'Address added successfully!'),
+        );
+      } else {
+        setState(() {
+          _isSaving = false;
+          _error = _extractError(response, 'Failed to save address.');
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isSaving = false;
+        _error = 'Connection error: $e';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(
+        left: 20,
+        right: 20,
+        top: 24,
+        bottom: MediaQuery.of(context).viewInsets.bottom + 24,
+      ),
+      child: Form(
+        key: _formKey,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'New Address',
+                style: TextStyle(
+                  color: _ink,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 18),
+              _fieldLabel('Recipient Name'),
+              const SizedBox(height: 8),
+              TextFormField(
+                controller: _recipientController,
+                textInputAction: TextInputAction.next,
+                decoration: _inputDecoration('Insert your name'),
+                validator: (v) => (v == null || v.trim().isEmpty)
+                    ? 'Recipient name is required'
+                    : null,
+              ),
+              const SizedBox(height: 14),
+              _fieldLabel('Phone Number'),
+              const SizedBox(height: 8),
+              TextFormField(
+                controller: _phoneController,
+                keyboardType: TextInputType.phone,
+                textInputAction: TextInputAction.next,
+                inputFormatters: [
+                  // Prefix +62 tidak bisa dihapus, sisanya hanya angka.
+                  TextInputFormatter.withFunction((oldValue, newValue) {
+                    final text = newValue.text;
+                    if (!text.startsWith('+62')) return oldValue;
+                    if (!RegExp(r'^[0-9]*$').hasMatch(text.substring(3))) {
+                      return oldValue;
+                    }
+                    return newValue;
+                  }),
+                ],
+                decoration: _inputDecoration('+628123456789'),
+                validator: (v) {
+                  if (v == null ||
+                      !RegExp(r'^\+62[0-9]{7,}$').hasMatch(v.trim())) {
+                    return 'Phone number must be at least 10 characters starting with +62';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 14),
+              _fieldLabel('City, Province, Postal Code'),
+              const SizedBox(height: 8),
+              TextFormField(
+                controller: _cityController,
+                textInputAction: TextInputAction.next,
+                decoration: _inputDecoration(
+                  'e.g. South Jakarta, DKI Jakarta, 12640',
+                ),
+                validator: (v) => (v == null || v.trim().isEmpty)
+                    ? 'City/Province is required'
+                    : null,
+              ),
+              const SizedBox(height: 14),
+              _fieldLabel('Full Address'),
+              const SizedBox(height: 8),
+              TextFormField(
+                controller: _fullAddressController,
+                maxLines: 3,
+                decoration: _inputDecoration(
+                  'Street Name, Building, House No., Landmark',
+                ),
+                validator: (v) => (v == null || v.trim().isEmpty)
+                    ? 'Full address is required'
+                    : null,
+              ),
+              const SizedBox(height: 8),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                activeColor: _green,
+                title: const Text(
+                  'Set as Primary Address',
+                  style: TextStyle(fontSize: 14, color: _ink),
+                ),
+                value: _isPrimary,
+                onChanged: _isSaving
+                    ? null
+                    : (val) => setState(() => _isPrimary = val ?? false),
+                controlAffinity: ListTileControlAffinity.leading,
+              ),
+              const SizedBox(height: 16),
+              _SheetError(_error),
+              _SheetButtons(
+                onCancel: () => Navigator.pop(context),
+                onSave: _submit,
+                isSaving: _isSaving,
+                saveLabel: 'Save',
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Profile Page
+// ---------------------------------------------------------------------------
+
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key, this.showAddresses = false});
 
@@ -21,11 +528,6 @@ class ProfilePage extends StatefulWidget {
 }
 
 class _ProfilePageState extends State<ProfilePage> {
-  static const green = Color(0xFF287D35);
-  static const cream = Color(0xFFFAF7F0);
-  static const ink = Color(0xFF1F3024);
-  static const muted = Color(0xFF68766B);
-
   String _username = '';
   String _email = '';
   List<dynamic> _addresses = [];
@@ -35,16 +537,25 @@ class _ProfilePageState extends State<ProfilePage> {
   @override
   void initState() {
     super.initState();
-    _loadProfileAndAddresses();
+    _loadProfileAndAddresses(showLoader: true);
   }
 
-  Future<Map<String, String>> _getHeaders() async {
-    final rawHeaders = await AuthService.getAuthHeaders();
-    return Map<String, String>.from(rawHeaders);
+  void _showSnack(String message, {bool error = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: error ? _red : _green,
+        ),
+      );
   }
 
-  Future<void> _loadProfileAndAddresses() async {
-    setState(() => _isLoading = true);
+  /// [showLoader] true hanya untuk load awal. Untuk refresh / setelah aksi,
+  /// UI tidak diganti spinner supaya RefreshIndicator tetap hidup.
+  Future<void> _loadProfileAndAddresses({bool showLoader = false}) async {
+    if (showLoader && mounted) setState(() => _isLoading = true);
 
     final prefs = await SharedPreferences.getInstance();
     final headers = await _getHeaders();
@@ -57,10 +568,9 @@ class _ProfilePageState extends State<ProfilePage> {
     }
 
     try {
-      final profileRes = await http.get(
-        Uri.parse('${AuthService.baseUrl}/profile/'),
-        headers: headers,
-      );
+      final profileRes = await http
+          .get(Uri.parse('${AuthService.baseUrl}/profile/'), headers: headers)
+          .timeout(_timeout);
 
       if (profileRes.statusCode == 401) {
         await _forceRedirectToLogin();
@@ -68,49 +578,51 @@ class _ProfilePageState extends State<ProfilePage> {
       }
 
       if (profileRes.statusCode == 200) {
-        final profileData = jsonDecode(profileRes.body);
-        final fetchedUsername = profileData['username'] ?? _username;
-        final fetchedEmail = profileData['email'] ?? _email;
+        final profileData = _safeDecode(profileRes);
+        if (profileData is Map) {
+          final fetchedUsername =
+              (profileData['username'] ?? _username).toString();
+          final fetchedEmail = (profileData['email'] ?? _email).toString();
 
-        await prefs.setString('username', fetchedUsername);
-        await prefs.setString('email', fetchedEmail);
+          await prefs.setString('username', fetchedUsername);
+          await prefs.setString('email', fetchedEmail);
 
-        if (mounted) {
-          setState(() {
-            _username = fetchedUsername;
-            _email = fetchedEmail;
-          });
+          if (mounted) {
+            setState(() {
+              _username = fetchedUsername;
+              _email = fetchedEmail;
+            });
+          }
         }
+      } else {
+        _showSnack(
+          _extractError(profileRes, 'Failed to load profile.'),
+          error: true,
+        );
       }
 
-      final addrRes = await http.get(
-        Uri.parse('${AuthService.baseUrl}/addresses/'),
-        headers: headers,
-      );
+      final addrRes = await http
+          .get(Uri.parse('${AuthService.baseUrl}/addresses/'), headers: headers)
+          .timeout(_timeout);
+
+      if (addrRes.statusCode == 401) {
+        await _forceRedirectToLogin();
+        return;
+      }
 
       if (addrRes.statusCode == 200) {
-        final decoded = jsonDecode(addrRes.body);
+        final decoded = _safeDecode(addrRes);
         final List<dynamic> addrList = decoded is List
             ? decoded
             : (decoded is Map && decoded['addresses'] is List
                 ? decoded['addresses'] as List<dynamic>
                 : []);
-        if (mounted) {
-          setState(() => _addresses = addrList);
-        }
+        if (mounted) setState(() => _addresses = addrList);
       }
     } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Unable to load profile data: $e'),
-          backgroundColor: const Color(0xFFC62828),
-        ),
-      );
+      _showSnack('Unable to load profile data: $e', error: true);
     } finally {
-      if (mounted) {
-        setState(() => _isLoading = false);
-      }
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -123,517 +635,71 @@ class _ProfilePageState extends State<ProfilePage> {
     );
   }
 
-  void _showEditProfileModal() {
-    final formKey = GlobalKey<FormState>();
-    final usernameController = TextEditingController(text: _username);
-    final emailController = TextEditingController(text: _email);
-    bool isSaving = false;
-
-    showModalBottomSheet(
+  Future<void> _showEditProfileModal() async {
+    final message = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setModalState) {
-            return Padding(
-              padding: EdgeInsets.only(
-                left: 20,
-                right: 20,
-                top: 24,
-                bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
-              ),
-              child: Form(
-                key: formKey,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Edit Profile',
-                      style: TextStyle(
-                        color: ink,
-                        fontSize: 22,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-                    _fieldLabel('Username'),
-                    const SizedBox(height: 8),
-                    TextFormField(
-                      controller: usernameController,
-                      decoration: _inputDecoration('Enter username'),
-                      validator: (v) => (v == null || v.trim().isEmpty)
-                          ? 'Username is required'
-                          : null,
-                    ),
-                    const SizedBox(height: 16),
-                    _fieldLabel('Email'),
-                    const SizedBox(height: 8),
-                    TextFormField(
-                      controller: emailController,
-                      keyboardType: TextInputType.emailAddress,
-                      decoration: _inputDecoration('Enter email'),
-                      validator: (v) {
-                        if (v == null || v.trim().isEmpty) {
-                          return 'Email is required';
-                        }
-                        if (!v.contains('@')) {
-                          return 'Invalid email format';
-                        }
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 22),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton(
-                            onPressed: () => Navigator.pop(ctx),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: green,
-                              side: const BorderSide(color: green),
-                              padding: const EdgeInsets.symmetric(vertical: 14),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                            ),
-                            child: const Text('Cancel'),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: FilledButton(
-                            onPressed: isSaving
-                                ? null
-                                : () async {
-                                    if (!formKey.currentState!.validate()) {
-                                      return;
-                                    }
-                                    setModalState(() => isSaving = true);
+      builder: (_) => _EditProfileSheet(username: _username, email: _email),
+    );
 
-                                    final navigator = Navigator.of(ctx);
-                                    final messenger =
-                                        ScaffoldMessenger.of(context);
-
-                                    try {
-                                      final headers = await _getHeaders();
-                                      final response = await http.patch(
-                                        Uri.parse(
-                                          '${AuthService.baseUrl}/profile/',
-                                        ),
-                                        headers: headers,
-                                        body: jsonEncode({
-                                          'username':
-                                              usernameController.text.trim(),
-                                          'email': emailController.text.trim(),
-                                        }),
-                                      );
-
-                                      final data = jsonDecode(response.body);
-                                      if (!mounted) return;
-
-                                      if (response.statusCode == 200) {
-                                        navigator.pop();
-                                        messenger.showSnackBar(
-                                          SnackBar(
-                                            content: Text(
-                                              data['message'] ??
-                                                  'Profile updated successfully!',
-                                            ),
-                                            backgroundColor: green,
-                                          ),
-                                        );
-                                        _loadProfileAndAddresses();
-                                      } else {
-                                        if (ctx.mounted) {
-                                          setModalState(() => isSaving = false);
-                                        }
-                                        messenger.showSnackBar(
-                                          const SnackBar(
-                                            content: Text(
-                                              'Failed to update profile.',
-                                            ),
-                                            backgroundColor: Color(0xFFC62828),
-                                          ),
-                                        );
-                                      }
-                                    } catch (e) {
-                                      if (ctx.mounted) {
-                                        setModalState(() => isSaving = false);
-                                      }
-                                      if (!mounted) return;
-                                      messenger.showSnackBar(
-                                        SnackBar(
-                                          content: Text('Connection error: $e'),
-                                          backgroundColor:
-                                              const Color(0xFFC62828),
-                                        ),
-                                      );
-                                    }
-                                  },
-                            style: FilledButton.styleFrom(
-                              backgroundColor: green,
-                              padding: const EdgeInsets.symmetric(vertical: 14),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                            ),
-                            child: isSaving
-                                ? const SizedBox(
-                                    height: 18,
-                                    width: 18,
-                                    child: CircularProgressIndicator(
-                                      color: Colors.white,
-                                      strokeWidth: 2,
-                                    ),
-                                  )
-                                : const Text('Save Changes'),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
-    ).whenComplete(() {
-      usernameController.dispose();
-      emailController.dispose();
-    });
+    if (message != null) {
+      _showSnack(message);
+      await _loadProfileAndAddresses();
+    }
   }
 
-  void _showAddAddressModal() {
-    final formKey = GlobalKey<FormState>();
-    final recipientController = TextEditingController();
-    final phoneController = TextEditingController(text: '+62');
-    final cityController = TextEditingController();
-    final fullAddressController = TextEditingController();
-    bool isPrimary = false;
-    bool isSaving = false;
-
-    showModalBottomSheet(
+  Future<void> _showAddAddressModal() async {
+    final message = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setModalState) {
-            return Padding(
-              padding: EdgeInsets.only(
-                left: 20,
-                right: 20,
-                top: 24,
-                bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
-              ),
-              child: Form(
-                key: formKey,
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'New Address',
-                        style: TextStyle(
-                          color: ink,
-                          fontSize: 22,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      const SizedBox(height: 18),
-                      _fieldLabel('Recipient Name'),
-                      const SizedBox(height: 8),
-                      TextFormField(
-                        controller: recipientController,
-                        textInputAction: TextInputAction.next,
-                        decoration: _inputDecoration('Insert your name'),
-                        validator: (v) => (v == null || v.trim().isEmpty)
-                            ? 'Recipient name is required'
-                            : null,
-                      ),
-                      const SizedBox(height: 14),
-                      _fieldLabel('Phone Number'),
-                      const SizedBox(height: 8),
-                      TextFormField(
-                        controller: phoneController,
-                        keyboardType: TextInputType.number,
-                        textInputAction: TextInputAction.next,
-                        inputFormatters: [
-                          TextInputFormatter.withFunction((oldValue, newValue) {
-                            final text = newValue.text;
-                            if (!text.startsWith('+62')) {
-                              return oldValue;
-                            }
-                            final digitsAfterPrefix = text.substring(3);
-                            if (!RegExp(r'^[0-9]*$')
-                                .hasMatch(digitsAfterPrefix)) {
-                              return oldValue;
-                            }
-                            return newValue;
-                          }),
-                        ],
-                        decoration: _inputDecoration('+628123456789'),
-                        validator: (v) {
-                          if (v == null ||
-                              !RegExp(r'^\+62[0-9]{7,}$').hasMatch(v.trim())) {
-                            return 'Phone number must be at least 10 characters starting with +62';
-                          }
-                          return null;
-                        },
-                      ),
-                      const SizedBox(height: 14),
-                      _fieldLabel('City, Province, Postal Code'),
-                      const SizedBox(height: 8),
-                      TextFormField(
-                        controller: cityController,
-                        textInputAction: TextInputAction.next,
-                        decoration: _inputDecoration(
-                          'e.g. South Jakarta, DKI Jakarta, 12640',
-                        ),
-                        validator: (v) => (v == null || v.trim().isEmpty)
-                            ? 'City/Province is required'
-                            : null,
-                      ),
-                      const SizedBox(height: 14),
-                      _fieldLabel('Full Address'),
-                      const SizedBox(height: 8),
-                      TextFormField(
-                        controller: fullAddressController,
-                        maxLines: 3,
-                        decoration: _inputDecoration(
-                          'Street Name, Building, House No., Landmark',
-                        ),
-                        validator: (v) => (v == null || v.trim().isEmpty)
-                            ? 'Full address is required'
-                            : null,
-                      ),
-                      const SizedBox(height: 8),
-                      CheckboxListTile(
-                        contentPadding: EdgeInsets.zero,
-                        activeColor: green,
-                        title: const Text(
-                          'Set as Primary Address',
-                          style: TextStyle(fontSize: 14, color: ink),
-                        ),
-                        value: isPrimary,
-                        onChanged: (val) =>
-                            setModalState(() => isPrimary = val ?? false),
-                        controlAffinity: ListTileControlAffinity.leading,
-                      ),
-                      const SizedBox(height: 16),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: OutlinedButton(
-                              onPressed: () => Navigator.pop(ctx),
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: green,
-                                side: const BorderSide(color: green),
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 14),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                              ),
-                              child: const Text('Cancel'),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: FilledButton(
-                              onPressed: isSaving
-                                  ? null
-                                  : () async {
-                                      if (!formKey.currentState!.validate()) {
-                                        return;
-                                      }
-                                      setModalState(() => isSaving = true);
+      builder: (_) => const _AddAddressSheet(),
+    );
 
-                                      final navigator = Navigator.of(ctx);
-                                      final messenger =
-                                          ScaffoldMessenger.of(context);
-
-                                      try {
-                                        final headers = await _getHeaders();
-                                        final response = await http.post(
-                                          Uri.parse(
-                                            '${AuthService.baseUrl}/addresses/',
-                                          ),
-                                          headers: headers,
-                                          body: jsonEncode({
-                                            'recipient_name':
-                                                recipientController.text.trim(),
-                                            'phone_number':
-                                                phoneController.text.trim(),
-                                            'city_province_postal':
-                                                cityController.text.trim(),
-                                            'full_address':
-                                                fullAddressController.text
-                                                    .trim(),
-                                            'is_primary': isPrimary,
-                                          }),
-                                        );
-
-                                        final data = jsonDecode(response.body);
-                                        if (!mounted) return;
-
-                                        if (response.statusCode == 201) {
-                                          navigator.pop();
-                                          messenger.showSnackBar(
-                                            SnackBar(
-                                              content: Text(
-                                                data['message'] ??
-                                                    'Address added successfully!',
-                                              ),
-                                              backgroundColor: green,
-                                            ),
-                                          );
-                                          _loadProfileAndAddresses();
-                                        } else {
-                                          if (ctx.mounted) {
-                                            setModalState(
-                                                () => isSaving = false);
-                                          }
-                                          String errMsg =
-                                              'Failed to save address.';
-                                          if (data is Map) {
-                                            for (final val in data.values) {
-                                              if (val is List &&
-                                                  val.isNotEmpty) {
-                                                errMsg = val[0].toString();
-                                                break;
-                                              }
-                                            }
-                                          }
-                                          messenger.showSnackBar(
-                                            SnackBar(
-                                              content: Text(errMsg),
-                                              backgroundColor:
-                                                  const Color(0xFFC62828),
-                                            ),
-                                          );
-                                        }
-                                      } catch (e) {
-                                        if (ctx.mounted) {
-                                          setModalState(() => isSaving = false);
-                                        }
-                                        if (!mounted) return;
-                                        messenger.showSnackBar(
-                                          SnackBar(
-                                            content:
-                                                Text('Connection error: $e'),
-                                            backgroundColor:
-                                                const Color(0xFFC62828),
-                                          ),
-                                        );
-                                      }
-                                    },
-                              style: FilledButton.styleFrom(
-                                backgroundColor: green,
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 14),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                              ),
-                              child: isSaving
-                                  ? const SizedBox(
-                                      height: 18,
-                                      width: 18,
-                                      child: CircularProgressIndicator(
-                                        color: Colors.white,
-                                        strokeWidth: 2,
-                                      ),
-                                    )
-                                  : const Text('Save'),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          },
-        );
-      },
-    ).whenComplete(() {
-      recipientController.dispose();
-      phoneController.dispose();
-      cityController.dispose();
-      fullAddressController.dispose();
-    });
-  }
-
-  String _extractError(http.Response response, String fallback) {
-    try {
-      final data = jsonDecode(response.body);
-      if (data is Map) {
-        for (final val in data.values) {
-          if (val is List && val.isNotEmpty) return val[0].toString();
-          if (val is String && val.isNotEmpty) return val;
-        }
-      }
-    } catch (_) {}
-    return '$fallback (${response.statusCode})';
+    if (message != null) {
+      _showSnack(message);
+      await _loadProfileAndAddresses();
+    }
   }
 
   Future<void> _setPrimaryAddress(Map<String, dynamic> addr) async {
-    final int addressId = int.parse(addr['id'].toString());
+    final addressId = int.tryParse(addr['id'].toString());
+    if (addressId == null) return;
     setState(() => _updatingPrimaryId = addressId);
 
     try {
       final headers = await _getHeaders();
-      headers['Content-Type'] = 'application/json';
-
-      final response = await http.post(
-        Uri.parse('${AuthService.baseUrl}/addresses/$addressId/set-primary/'),
-        headers: headers,
-      );
+      final response = await http
+          .post(
+            Uri.parse(
+              '${AuthService.baseUrl}/addresses/$addressId/set-primary/',
+            ),
+            headers: headers,
+          )
+          .timeout(_timeout);
 
       if (!mounted) return;
 
       if (response.statusCode == 200 || response.statusCode == 204) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Primary address updated successfully!'),
-            backgroundColor: green,
-          ),
-        );
+        _showSnack('Primary address updated successfully!');
         await _loadProfileAndAddresses();
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              _extractError(response, 'Failed to set primary address.'),
-            ),
-            backgroundColor: const Color(0xFFC62828),
-          ),
+        _showSnack(
+          _extractError(response, 'Failed to set primary address.'),
+          error: true,
         );
       }
     } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Unable to connect to the server: $e'),
-          backgroundColor: const Color(0xFFC62828),
-        ),
-      );
+      _showSnack('Unable to connect to the server: $e', error: true);
     } finally {
-      if (mounted) {
-        setState(() => _updatingPrimaryId = null);
-      }
+      if (mounted) setState(() => _updatingPrimaryId = null);
     }
   }
 
@@ -650,10 +716,7 @@ class _ProfilePageState extends State<ProfilePage> {
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text(
-              'Delete',
-              style: TextStyle(color: Color(0xFFC62828)),
-            ),
+            child: const Text('Delete', style: TextStyle(color: _red)),
           ),
         ],
       ),
@@ -663,37 +726,26 @@ class _ProfilePageState extends State<ProfilePage> {
 
     try {
       final headers = await _getHeaders();
-      final response = await http.delete(
-        Uri.parse('${AuthService.baseUrl}/addresses/$addressId/'),
-        headers: headers,
-      );
+      final response = await http
+          .delete(
+            Uri.parse('${AuthService.baseUrl}/addresses/$addressId/'),
+            headers: headers,
+          )
+          .timeout(_timeout);
 
       if (!mounted) return;
 
       if (response.statusCode == 204 || response.statusCode == 200) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Address deleted successfully!'),
-            backgroundColor: green,
-          ),
-        );
-        _loadProfileAndAddresses();
+        _showSnack('Address deleted successfully!');
+        await _loadProfileAndAddresses();
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Failed to delete address.'),
-            backgroundColor: Color(0xFFC62828),
-          ),
+        _showSnack(
+          _extractError(response, 'Failed to delete address.'),
+          error: true,
         );
       }
     } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Unable to connect to the server: $e'),
-          backgroundColor: const Color(0xFFC62828),
-        ),
-      );
+      _showSnack('Unable to connect to the server: $e', error: true);
     }
   }
 
@@ -701,12 +753,7 @@ class _ProfilePageState extends State<ProfilePage> {
     await AuthService.logout();
     if (!mounted) return;
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Logged out successfully.'),
-        backgroundColor: green,
-      ),
-    );
+    _showSnack('Logged out successfully.');
 
     Navigator.pushAndRemoveUntil(
       context,
@@ -740,21 +787,39 @@ class _ProfilePageState extends State<ProfilePage> {
     );
   }
 
+  void _openMyAddresses() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const ProfilePage(showAddresses: true)),
+    );
+  }
+
+  void _openMyMarketplace() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const MyMarketplacePage()),
+    );
+  }
+
+  void _openMyPurchases() {
+    _showSnack('The My Purchases page will be connected in the next stage.');
+  }
+
   @override
   Widget build(BuildContext context) {
     final initial = _username.isNotEmpty ? _username[0].toUpperCase() : '?';
 
     return Scaffold(
-      backgroundColor: cream,
+      backgroundColor: _cream,
       body: SafeArea(
         bottom: false,
         child: _isLoading
-            ? const Center(child: CircularProgressIndicator(color: green))
+            ? const Center(child: CircularProgressIndicator(color: _green))
             : LayoutBuilder(
                 builder: (context, constraints) {
                   return RefreshIndicator(
                     onRefresh: _loadProfileAndAddresses,
-                    color: green,
+                    color: _green,
                     child: SingleChildScrollView(
                       physics: const AlwaysScrollableScrollPhysics(),
                       child: ConstrainedBox(
@@ -770,12 +835,8 @@ class _ProfilePageState extends State<ProfilePage> {
                               children: [
                                 _buildHeader(),
                                 Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    20,
-                                    28,
-                                    20,
-                                    36,
-                                  ),
+                                  padding:
+                                      const EdgeInsets.fromLTRB(20, 28, 20, 36),
                                   child: Column(
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
@@ -793,7 +854,7 @@ class _ProfilePageState extends State<ProfilePage> {
                                             const Text(
                                               'Account Menu',
                                               style: TextStyle(
-                                                color: ink,
+                                                color: _ink,
                                                 fontSize: 21,
                                                 fontWeight: FontWeight.w800,
                                               ),
@@ -857,7 +918,7 @@ class _ProfilePageState extends State<ProfilePage> {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFFDDE5DC)),
+            border: Border.all(color: _border),
           ),
           child: Row(
             children: [
@@ -868,7 +929,7 @@ class _ProfilePageState extends State<ProfilePage> {
                   color: const Color(0xFFE9F0E5),
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: Icon(icon, color: green, size: 24),
+                child: Icon(icon, color: _green, size: 24),
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -878,7 +939,7 @@ class _ProfilePageState extends State<ProfilePage> {
                     Text(
                       title,
                       style: const TextStyle(
-                        color: ink,
+                        color: _ink,
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
                       ),
@@ -887,7 +948,7 @@ class _ProfilePageState extends State<ProfilePage> {
                     Text(
                       subtitle,
                       style: const TextStyle(
-                        color: muted,
+                        color: _muted,
                         fontSize: 12,
                         height: 1.3,
                       ),
@@ -895,33 +956,9 @@ class _ProfilePageState extends State<ProfilePage> {
                   ],
                 ),
               ),
-              const Icon(Icons.chevron_right_rounded, color: muted),
+              const Icon(Icons.chevron_right_rounded, color: _muted),
             ],
           ),
-        ),
-      ),
-    );
-  }
-
-  void _openMyAddresses() {
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => const ProfilePage(showAddresses: true)),
-    );
-  }
-
-  void _openMyMarketplace() {
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => const MyMarketplacePage()),
-    );
-  }
-
-  void _openMyPurchases() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'The My Purchases page will be connected in the next stage.',
         ),
       ),
     );
@@ -933,8 +970,8 @@ class _ProfilePageState extends State<ProfilePage> {
       icon: const Icon(Icons.arrow_back),
       label: const Text('Back to Profile'),
       style: OutlinedButton.styleFrom(
-        foregroundColor: green,
-        side: const BorderSide(color: green),
+        foregroundColor: _green,
+        side: const BorderSide(color: _green),
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
@@ -995,7 +1032,7 @@ class _ProfilePageState extends State<ProfilePage> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
             decoration: BoxDecoration(
-              color: green,
+              color: _green,
               borderRadius: BorderRadius.circular(20),
             ),
             child: const Text(
@@ -1036,7 +1073,7 @@ class _ProfilePageState extends State<ProfilePage> {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFDDE5DC)),
+        border: Border.all(color: _border),
       ),
       child: Row(
         children: [
@@ -1046,7 +1083,7 @@ class _ProfilePageState extends State<ProfilePage> {
             child: Text(
               initial,
               style: const TextStyle(
-                color: green,
+                color: _green,
                 fontSize: 22,
                 fontWeight: FontWeight.w800,
               ),
@@ -1060,7 +1097,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 Text(
                   _username.isNotEmpty ? _username : 'User',
                   style: const TextStyle(
-                    color: ink,
+                    color: _ink,
                     fontSize: 18,
                     fontWeight: FontWeight.w700,
                   ),
@@ -1068,10 +1105,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 const SizedBox(height: 4),
                 Text(
                   _email.isNotEmpty ? _email : 'No email set',
-                  style: const TextStyle(
-                    color: muted,
-                    fontSize: 14,
-                  ),
+                  style: const TextStyle(color: _muted, fontSize: 14),
                 ),
               ],
             ),
@@ -1079,7 +1113,7 @@ class _ProfilePageState extends State<ProfilePage> {
           IconButton(
             onPressed: _showEditProfileModal,
             tooltip: 'Edit Profile',
-            icon: const Icon(Icons.edit_outlined, color: green),
+            icon: const Icon(Icons.edit_outlined, color: _green),
           ),
         ],
       ),
@@ -1093,7 +1127,7 @@ class _ProfilePageState extends State<ProfilePage> {
         const Text(
           'My Addresses',
           style: TextStyle(
-            color: ink,
+            color: _ink,
             fontSize: 22,
             fontWeight: FontWeight.w800,
           ),
@@ -1103,7 +1137,7 @@ class _ProfilePageState extends State<ProfilePage> {
           icon: const Icon(Icons.add, size: 18),
           label: const Text('Add New'),
           style: FilledButton.styleFrom(
-            backgroundColor: green,
+            backgroundColor: _green,
             foregroundColor: Colors.white,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(12),
@@ -1122,23 +1156,24 @@ class _ProfilePageState extends State<ProfilePage> {
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: const Color(0xFFDDE5DC)),
+          border: Border.all(color: _border),
         ),
         child: const Text(
           "You don't have any saved addresses yet. Click '+ Add New' to create one.",
           textAlign: TextAlign.center,
-          style: TextStyle(color: muted, height: 1.5),
+          style: TextStyle(color: _muted, height: 1.5),
         ),
       );
     }
 
     return Column(
-      children: _addresses.map((addr) {
-        final Map<String, dynamic> addressMap =
-            Map<String, dynamic>.from(addr as Map);
-        final int addressId = int.parse(addressMap['id'].toString());
-        final bool isPrimary = addressMap['is_primary'] == true;
-        final bool isUpdatingThis = _updatingPrimaryId == addressId;
+      children: _addresses.whereType<Map>().map((addr) {
+        final addressMap = Map<String, dynamic>.from(addr);
+        final addressId = int.tryParse(addressMap['id'].toString());
+        if (addressId == null) return const SizedBox.shrink();
+
+        final isPrimary = addressMap['is_primary'] == true;
+        final isUpdatingThis = _updatingPrimaryId == addressId;
 
         return Container(
           margin: const EdgeInsets.only(bottom: 12),
@@ -1146,7 +1181,7 @@ class _ProfilePageState extends State<ProfilePage> {
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFFDDE5DC)),
+            border: Border.all(color: _border),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1157,7 +1192,7 @@ class _ProfilePageState extends State<ProfilePage> {
                     child: Text(
                       '${addressMap['recipient_name']} (${addressMap['phone_number']})',
                       style: const TextStyle(
-                        color: ink,
+                        color: _ink,
                         fontSize: 15,
                         fontWeight: FontWeight.w700,
                       ),
@@ -1176,7 +1211,7 @@ class _ProfilePageState extends State<ProfilePage> {
                       child: const Text(
                         'Primary',
                         style: TextStyle(
-                          color: green,
+                          color: _green,
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
                         ),
@@ -1189,8 +1224,8 @@ class _ProfilePageState extends State<ProfilePage> {
                           ? null
                           : () => _setPrimaryAddress(addressMap),
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: green,
-                        side: const BorderSide(color: green),
+                        foregroundColor: _green,
+                        side: const BorderSide(color: _green),
                         minimumSize: Size.zero,
                         padding: const EdgeInsets.symmetric(
                           horizontal: 10,
@@ -1207,7 +1242,7 @@ class _ProfilePageState extends State<ProfilePage> {
                               height: 12,
                               child: CircularProgressIndicator(
                                 strokeWidth: 2,
-                                color: green,
+                                color: _green,
                               ),
                             )
                           : const Text(
@@ -1223,8 +1258,8 @@ class _ProfilePageState extends State<ProfilePage> {
                   OutlinedButton(
                     onPressed: () => _deleteAddress(addressId),
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: const Color(0xFFC62828),
-                      side: const BorderSide(color: Color(0xFFC62828)),
+                      foregroundColor: _red,
+                      side: const BorderSide(color: _red),
                       minimumSize: Size.zero,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 10,
@@ -1248,12 +1283,12 @@ class _ProfilePageState extends State<ProfilePage> {
               const SizedBox(height: 8),
               Text(
                 addressMap['full_address']?.toString() ?? '',
-                style: const TextStyle(color: ink, fontSize: 14, height: 1.4),
+                style: const TextStyle(color: _ink, fontSize: 14, height: 1.4),
               ),
               const SizedBox(height: 4),
               Text(
                 addressMap['city_province_postal']?.toString() ?? '',
-                style: const TextStyle(color: muted, fontSize: 13),
+                style: const TextStyle(color: _muted, fontSize: 13),
               ),
             ],
           ),
@@ -1273,8 +1308,8 @@ class _ProfilePageState extends State<ProfilePage> {
           style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
         ),
         style: OutlinedButton.styleFrom(
-          foregroundColor: const Color(0xFFC62828),
-          side: const BorderSide(color: Color(0xFFC62828)),
+          foregroundColor: _red,
+          side: const BorderSide(color: _red),
           padding: const EdgeInsets.symmetric(vertical: 14),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
@@ -1284,43 +1319,10 @@ class _ProfilePageState extends State<ProfilePage> {
     );
   }
 
-  Widget _fieldLabel(String label) {
-    return Text(
-      label,
-      style: const TextStyle(
-        color: ink,
-        fontSize: 14,
-        fontWeight: FontWeight.w600,
-      ),
-    );
-  }
-
-  InputDecoration _inputDecoration(String hint) {
-    return InputDecoration(
-      hintText: hint,
-      hintStyle: const TextStyle(color: muted, fontSize: 14),
-      filled: true,
-      fillColor: Colors.white,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: Color(0xFFDDE5DC)),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: Color(0xFFDDE5DC)),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: green, width: 1.5),
-      ),
-    );
-  }
-
   Widget _buildFooter() {
     return Container(
       width: double.infinity,
-      color: green,
+      color: _green,
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 28),
       child: const Text(
         '© 2026 EcoLove. Faculty of Computer Science,\nUniversity of Indonesia.',
