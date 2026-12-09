@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:pbp_django_auth/pbp_django_auth.dart';
+import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data/auth_service.dart';
 import 'login_page.dart';
@@ -619,8 +621,18 @@ class _ProfilePageState extends State<ProfilePage> {
     }
   }
 
+  Future<void> _clearCookieSession() async {
+    try {
+      final request = context.read<CookieRequest>();
+      request.loggedIn = false;
+      request.jsonData = {};
+      await request.logout('${AuthService.baseUrl}/logout/');
+    } catch (_) {}
+  }
+
   Future<void> _forceRedirectToLogin() async {
     await AuthService.logout();
+    await _clearCookieSession();
     if (!mounted) return;
     Navigator.pushReplacement(
       context,
@@ -744,6 +756,7 @@ class _ProfilePageState extends State<ProfilePage> {
 
   Future<void> _handleLogout() async {
     await AuthService.logout();
+    await _clearCookieSession();
     if (!mounted) return;
 
     _showSnack('Logged out successfully.');
