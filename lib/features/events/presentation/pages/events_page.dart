@@ -41,6 +41,7 @@ class _EventsPageState extends State<EventsPage> {
     {'value': 'all', 'label': 'Semua'},
     {'value': 'reuse', 'label': 'Reuse & Repair'},
     {'value': 'waste', 'label': 'Minim Sampah'},
+    {'value': 'community', 'label': 'Komunitas'},
     {'value': 'lifestyle', 'label': 'Gaya Hidup'},
   ];
 
