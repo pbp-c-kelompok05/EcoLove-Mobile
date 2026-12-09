@@ -9,6 +9,7 @@ import '../../items/screens/my_marketplace_page.dart';
 import '../../education/presentation/pages/education_page.dart';
 import '../../events/presentation/pages/events_page.dart';
 import '../../home/presentation/landing_page.dart';
+import 'package:ecolove/features/payments/presentation/pages/my_purchases_page.dart';
 
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key, this.showAddresses = false});
@@ -781,9 +782,10 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   void _openMyPurchases() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Halaman My Purchases akan di hubungkan pada tahap berikutnya.'),
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const MyPurchasesPage(),
       ),
     );
   }
