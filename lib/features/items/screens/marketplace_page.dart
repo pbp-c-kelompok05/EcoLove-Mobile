@@ -90,7 +90,7 @@ class _MarketplacePageState extends State<MarketplacePage> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) {  
     return Scaffold(
       backgroundColor: bgCream,
       appBar: AppBar(
@@ -101,23 +101,6 @@ class _MarketplacePageState extends State<MarketplacePage> {
           'Marketplace',
           style: TextStyle(fontWeight: FontWeight.bold),
         ),
-        actions: [
-          TextButton.icon(
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => const MyMarketplacePage(),
-                ),
-              ).then((_) => _refreshItems());
-            },
-            icon: const Icon(Icons.storefront_outlined, color: Colors.white),
-            label: const Text(
-              'My Marketplace',
-              style: TextStyle(color: Colors.white),
-            ),
-          ),
-        ],
       ),
       body: RefreshIndicator(
         color: primaryGreen,
