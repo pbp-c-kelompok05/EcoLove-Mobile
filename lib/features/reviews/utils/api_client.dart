@@ -1,76 +1,133 @@
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
+import 'package:ecolove/features/auth/data/auth_service.dart';
 import 'package:ecolove/config.dart';
 import 'package:ecolove/features/reviews/utils/models.dart';
-import 'package:pbp_django_auth/pbp_django_auth.dart';
-import 'package:provider/provider.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+
+class ApiException implements Exception {
+  const ApiException(this.statusCode, this.message);
+
+  final int statusCode;
+  final String message;
+
+  @override
+  String toString() => 'ApiException($statusCode): $message';
+}
 
 class ReviewApiClient {
-  const ReviewApiClient(this._context, {this.baseUrl = apiBaseUrl});
+  static final String baseUrl = apiBaseUrl;
+  static Future<SharedPreferences> get prefs => SharedPreferences.getInstance();
 
-  final String baseUrl;
-  final BuildContext _context;
+  static Uri _uri(String path) => Uri.parse('$baseUrl$path');
 
-  Future<dynamic> _act(String method, String url, dynamic data) async {
-    final CookieRequest cookieRequest = Provider.of<CookieRequest>(_context, listen: false);
+  static Future<http.Response> _act(
+    String method,
+    Uri url, 
+    {Map<String,String>? headers,
+    Object? body,
+    Encoding? encoding
+  }) {
     switch (method) {
-      //case "DELETE": return cookieRequest.post;
-      case "GET": return await cookieRequest.get(url);
-      /*
-      case "HEAD": return _client.head;
-      case "PATCH": return _client.patch;*/
-      case "POST": return await cookieRequest.post(url, data);/*
-      case "PUT": return _client.put;
-      */
+      case "DELETE": return http.delete(url, headers: headers, body: body, encoding: encoding);
+      case "GET": return http.get(url, headers: headers);
+      case "HEAD": return http.head(url, headers: headers);
+      case "PATCH": return http.patch(url, headers: headers, body: body, encoding: encoding);
+      case "POST": return http.post(url, headers: headers, body: body, encoding: encoding);
+      case "PUT": return http.put(url, headers: headers, body: body, encoding: encoding);
       default: throw Exception();
     }
   }
 
-  Future<List<Review>> list({
+  static Future<List<Review>> list({
     required String itemId,
     String method = "GET",
     Review? review
   }) async {
     final response = await _act(
       method,
-      '$baseUrl/reviews/reviews/$itemId/list/',
-      review != null ? jsonEncode(review.toJson()) : {}
-    ) as List<dynamic>;
-    return response
-        .map((item) => Review.fromJson(item as Map<String, dynamic>))
-        .toList();
+      _uri('reviews/reviews/$itemId/list/'),
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json; charset=UTF-8',
+        if(await AuthService.isLoggedIn())
+        'Authorization': 'Token ${(await prefs).getString('auth_token')}'
+      },
+      body: review != null ? jsonEncode(review.toJson()) : {}
+    );
+    _ensureSuccess(response);
+
+    final decoded = jsonDecode(response.body) as List<dynamic>;
+    return decoded
+      .map((item) => Review.fromJson(item as Map<String, dynamic>))
+      .toList();
   }
 
-  Future<Review> detail({
+  static Future<Review> detail({
     required Review review,
     String method = "GET"
   }) async {
     final response = await _act(
       method,
-      '$baseUrl/reviews/reviews/${review.id}/list/',
-      {}
+      _uri('reviews/reviews/${review.id}/detail/'),
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json; charset=UTF-8',
+        if(await AuthService.isLoggedIn())
+        'Authorization': 'Token ${(await prefs).getString('auth_token')}'
+      },
+      body: jsonEncode(review.toJson())
     );
+    _ensureSuccess(response);
 
-    return Review.fromJson(response as Map<String, dynamic>);
+    final decoded = jsonDecode(response.body);
+
+    return Review.fromJson(decoded as Map<String, dynamic>);
   }
 
-  Future<Review> like(Review review) async {
+  static Future<Review> like(Review review) async {
     final response = await _act(
       "POST",
-      '$baseUrl/reviews/reviews/${review.id}/like/',
-      {}
+      _uri('reviews/reviews/${review.id}/detail/'),
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json; charset=UTF-8',
+        if(await AuthService.isLoggedIn())
+        'Authorization': 'Token ${(await prefs).getString('auth_token')}'
+      },
+      body: jsonEncode(review.toJson())
     );
+    _ensureSuccess(response);
 
-    return Review.fromJson(response as Map<String, dynamic>);
+    final decoded = jsonDecode(response.body);
+
+    return Review.fromJson(decoded as Map<String, dynamic>);
   }
 
-  Future<Review> dislike(Review review) async {
+  static Future<Review> dislike(Review review) async {
     final response = await _act(
       "POST",
-      '$baseUrl/reviews/reviews/${review.id}/dislike/',
-      {}
+      _uri('reviews/reviews/${review.id}/detail/'),
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json; charset=UTF-8',
+        if(await AuthService.isLoggedIn())
+        'Authorization': 'Token ${(await prefs).getString('auth_token')}'
+      },
+      body: jsonEncode(review.toJson())
     );
-    return Review.fromJson(response as Map<String, dynamic>);
+    _ensureSuccess(response);
+
+    final decoded = jsonDecode(response.body);
+
+    return Review.fromJson(decoded as Map<String, dynamic>);
+  }
+
+  static void _ensureSuccess(http.Response response) {
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return;
+    }
+    throw ApiException(response.statusCode, response.body);
   }
 }

@@ -15,12 +15,12 @@ class ReviewBubble extends StatefulWidget {
   State<ReviewBubble> createState() => _ReviewBubbleState();
 
   Future<void> _like(BuildContext context) async {
-    review = await Provider.of<ReviewApiClient>(context, listen: false)
+    review = await ReviewApiClient
       .like(review);
   }
 
   Future<void> _dislike(BuildContext context) async {
-    review = await Provider.of<ReviewApiClient>(context, listen: false)
+    review = await ReviewApiClient
       .dislike(review);
   }
 }
@@ -44,7 +44,7 @@ class _ReviewBubbleState extends State<ReviewBubble> {
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
                 Material(
-                  color: widget.review.isLiked
+                  color: widget.review.isLiked!
                     ? Colors.green
                     : Color.fromRGBO(216, 216, 216, 1),
                   borderRadius: BorderRadius.circular(6),
@@ -77,7 +77,7 @@ class _ReviewBubbleState extends State<ReviewBubble> {
                 ),
                 const SizedBox(width: 6),
                 Material(
-                  color: widget.review.isDisliked
+                  color: widget.review.isDisliked!
                     ? Colors.red
                     : Color.fromRGBO(216, 216, 216, 1),
                   borderRadius: BorderRadius.circular(6),
@@ -113,6 +113,203 @@ class _ReviewBubbleState extends State<ReviewBubble> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class ReviewForm extends StatefulWidget {
+  final String itemId;
+  final Review? review;
+  final Function onSubmit;
+
+  const ReviewForm(
+    {required this.itemId,
+    this.review, 
+    required this.onSubmit, 
+    super.key}
+  );
+
+  @override
+  State<StatefulWidget> createState() => _ReviewFormState();
+}
+
+class _ReviewFormState extends State<ReviewForm> {
+  final _formKey = GlobalKey<FormState>();
+
+  Review? get _review => widget.review;
+
+  late String? _text = _review?.text;
+  late int? _rating = _review?.rating;
+  late final String _itemId = widget.itemId;
+
+  @override
+  Widget build(BuildContext context) {
+    void submit() async {
+      if (
+        //_apiClient.loggedIn &&
+        context.mounted &&
+        _formKey.currentState!.validate()
+      ) {
+        try {
+          if (_review == null) {
+            await ReviewApiClient.list(
+                itemId: _itemId,
+                method: "POST",
+                review: Review(
+                  text: _text!,
+                  rating: _rating!
+                )
+              );
+            if (!context.mounted) return;
+            ScaffoldMessenger.of(context)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(
+                SnackBar(content: Text("You gave a review!"))
+            );
+          } else {
+            await ReviewApiClient.list(
+                itemId: _itemId,
+                method: "PATCH",
+                review: Review(
+                  text: _text!,
+                  rating: _rating!
+                )
+              );
+            if (!context.mounted) return;
+            ScaffoldMessenger.of(context)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(
+                SnackBar(content: Text("Your review has been successfully edited!"))
+            );
+          }
+          widget.onSubmit();
+        } on ApiException catch (e) {
+          if (!context.mounted) return;
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              SnackBar(content: Text('${e.statusCode}: ${e.message}'))
+            );
+        } finally {
+          Navigator.pop(context);
+          _formKey.currentState!.reset();
+        }
+      }
+    }
+    return Form(
+      key: _formKey,
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // === Rating ===
+            Padding(
+              padding: const EdgeInsets.all(8.0),
+              child: Text(
+                _review == null ? "Add Review" : "Edit Review",
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  inherit: false,
+                  fontSize: 12
+                ),
+              ),
+            ),
+            // === Rating ===
+            Padding(
+              padding: const EdgeInsets.all(8.0),
+              child: DropdownButtonFormField<String>(
+                decoration: InputDecoration(
+                  labelText: "Rating",
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(5.0),
+                  ),
+                ),
+                initialValue: _rating?.toString() ?? "Choose rating!",
+                items: <String>[if (_rating == null) "Choose rating!", "5", "4", "3", "2", "1"]
+                  .map((category) => DropdownMenuItem(
+                        value: category,
+                        child: Text(category),
+                      ))
+                  .toList(),
+                onChanged: (String? newValue) {
+                  setState(() {
+                    _rating = int.tryParse(newValue!);
+                  });
+                },
+                validator: (String? value) {
+                  if (value == null && int.tryParse(value!) == null) {
+                    return "Rating must be chosen!";
+                  }
+                  return null;
+                },
+              ),
+            ),
+
+            // === Text ===
+            Padding(
+              padding: const EdgeInsets.all(8.0),
+              child: TextFormField(
+                maxLines: 5,
+                decoration: InputDecoration(
+                  hintText: "Insert your review here!",
+                  labelText: "Text",
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(5.0),
+                  ),
+                ),
+                onChanged: (String? value) {
+                  setState(() {
+                    _text = value!;
+                  });
+                },
+                validator: (String? value) {
+                  if (value == null || value.trim().isEmpty) {
+                    return "Your review cannot be empty!";
+                  }
+                  return null;
+                },
+              ),
+            ),
+            
+            Row(
+              mainAxisAlignment: .center,
+              children: [
+                // === Save Button ===
+                Padding(
+                  padding: const EdgeInsets.all(8.0),
+                  child: ElevatedButton(
+                    style: ButtonStyle(
+                      backgroundColor:
+                          WidgetStateProperty.all(Colors.green),
+                    ),
+                    onPressed: submit,
+                    child: const Text(
+                      "Save",
+                      style: TextStyle(color: Colors.white),
+                    ),
+                  ),
+                ),
+
+                // === Cancel Button ===
+                Padding(
+                  padding: const EdgeInsets.all(8.0),
+                  child: ElevatedButton(
+                    style: ButtonStyle(
+                      backgroundColor:
+                          WidgetStateProperty.all(Colors.grey),
+                    ),
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text(
+                      "Cancel",
+                      style: TextStyle(color: Colors.white),
+                    ),
+                  ),
+                ),
+              ]
+            ),
+          ]
+        )
+      )
     );
   }
 }
